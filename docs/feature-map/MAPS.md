@@ -101,8 +101,8 @@ La interacción es mínima para evitar distracciones:
   animar una trayectoria falsa.
 * Las muestras GPS tienen prioridad. La ubicación de red sólo se acepta si no
   existe una muestra GPS reciente, evitando alternancias entre precisiones.
-* El rumbo sólo cambia con GPS y movimiento suficiente; se interpola el camino
-  angular más corto y se amortigua el 35 % de cada corrección.
+* A partir de 9 km/h, la cámara gira hacia el último rumbo GPS válido por el
+  camino angular más corto en 150 ms. Por debajo de esa velocidad conserva el rumbo.
 * Un gesto de pellizco permite zoom fraccionario continuo entre 0 y 18. El
   valor se persiste por estilo y se restaura entre sesiones.
 * MapLibre mantiene tiles vectoriales en memoria durante cambios de cámara y zoom, sin
@@ -216,8 +216,8 @@ interpolación retrasado.
 
 El suavizador conserva el último frame realmente mostrado y, cuando una nueva
 muestra modifica la trayectoria, absorbe durante 750 ms la diferencia entre la
-predicción anterior y el nuevo recorrido. Posición, velocidad y rumbo se
-corrigen con la misma curva suave; el rumbo usa siempre el recorrido angular
-más corto. Esto evita el salto lateral que una predicción recta producía al
+predicción anterior y el nuevo recorrido. Esta corrección se aplica a la posición y a la
+velocidad. El giro de la cámara sigue su propia transición de 150 ms. Así se
+evita el salto lateral que una predicción recta producía al
 entrar en una curva, manteniendo acotada la predicción cuando deja de llegar
 señal GPS.

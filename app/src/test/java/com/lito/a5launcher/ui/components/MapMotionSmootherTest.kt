@@ -17,7 +17,20 @@ class MapMotionSmootherTest {
 
         assertEquals(40.00025, rendered.latitude, 0.000001)
         assertEquals(-2.99975, rendered.longitude, 0.000001)
-        assertEquals(0f, rendered.bearing, 0.01f)
+    }
+
+    @Test
+    fun `turn crosses north by the short arc even when another fix arrives mid-turn`() {
+        val smoother = MapMotionSmoother()
+        val start = MapMotionSample(43.0, -8.0, 350f, 10f, 1_000L)
+        smoother.add(start)
+        smoother.positionAt(1_990L)
+        smoother.add(start.copy(bearing = 10f, elapsedRealtimeMs = 2_000L))
+        assertEquals(0f, requireNotNull(smoother.positionAt(2_075L)).bearing, .01f)
+        smoother.add(start.copy(bearing = 340f, elapsedRealtimeMs = 2_075L))
+        assertEquals(0f, requireNotNull(smoother.positionAt(2_075L)).bearing, .01f)
+        assertEquals(350f, requireNotNull(smoother.positionAt(2_150L)).bearing, .01f)
+        assertEquals(340f, requireNotNull(smoother.positionAt(2_225L)).bearing, .01f)
     }
 
     @Test
@@ -98,6 +111,8 @@ class MapMotionSmootherTest {
         assertEquals(beforeTurn.latitude, afterTurn.latitude, 0.000001)
         assertEquals(beforeTurn.longitude, afterTurn.longitude, 0.000001)
         assertEquals(beforeTurn.bearing, afterTurn.bearing, 0.1f)
+        assertEquals(45f, requireNotNull(smoother.positionAt(3_075L)).bearing, 0.1f)
+        assertEquals(90f, requireNotNull(smoother.positionAt(3_150L)).bearing, 0.1f)
     }
 
     @Test

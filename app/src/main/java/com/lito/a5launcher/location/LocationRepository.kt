@@ -9,7 +9,6 @@ import androidx.core.content.edit
 import com.lito.a5launcher.MAX_PLAUSIBLE_LOCATION_SPEED_MPS
 import com.lito.a5launcher.geodesicDistanceMetres
 import com.lito.a5launcher.normalizeDegrees
-import com.lito.a5launcher.shortestBearingDelta
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -64,10 +63,9 @@ internal sealed interface LocationDecision {
     data class Rejected(val reason: LocationRejection) : LocationDecision
 }
 
-internal class LocationValidator(initialBearing: Float = 0f) {
+internal class LocationValidator(private val initialBearing: Float = 0f) {
     private var lastAcceptedSample: LocationSample? = null
     private var lastGpsFixElapsedMillis = 0L
-    private var filteredBearing = initialBearing
     private var travelBearing: Float? = null
 
     fun evaluate(sample: LocationSample, nowElapsedMillis: Long): LocationDecision {
@@ -108,8 +106,6 @@ internal class LocationValidator(initialBearing: Float = 0f) {
             sample.speedMps >= 2.5f
         ) {
             travelBearing = normalizeDegrees(sample.bearing)
-            val delta = shortestBearingDelta(filteredBearing, sample.bearing)
-            filteredBearing = normalizeDegrees(filteredBearing + delta * .35f)
         }
         lastAcceptedSample = sample
         if (sample.provider == LocationProvider.GPS) {
@@ -119,7 +115,7 @@ internal class LocationValidator(initialBearing: Float = 0f) {
             location = ValidatedLocation(
                 latitude = sample.latitude,
                 longitude = sample.longitude,
-                bearing = filteredBearing,
+                bearing = travelBearing ?: initialBearing,
                 speedMps = sample.speedMps,
                 acceptedElapsedMillis = sample.elapsedRealtimeNanos
                     .takeIf { it > 0L }

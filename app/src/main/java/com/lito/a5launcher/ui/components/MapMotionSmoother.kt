@@ -37,6 +37,8 @@ internal class MapMotionSmoother(
     private var lastRendered: MapMotionSample? = null
     private var lastRenderedAtMs: Long = 0L
     private var correction: MotionCorrection? = null
+    private var turnStartedAtMs = 0L
+    private var turnOffset = 0f
 
     @Synchronized
     fun add(sample: MapMotionSample) {
@@ -46,11 +48,17 @@ internal class MapMotionSmoother(
             previous = null
             latest = sample
             correction = null
+            lastRendered = null
+            turnOffset = 0f
             return
         }
         previous = current
         latest = sample
         val renderedBeforeFix = lastRendered ?: return
+        if (sample.bearing != current.bearing) {
+            turnOffset = shortestBearingDelta(sample.bearing, renderedBeforeFix.bearing)
+            turnStartedAtMs = sample.elapsedRealtimeMs
+        }
         val correctionStartMs = lastRenderedAtMs
         val uncorrectedAfterFix = rawPositionAt(correctionStartMs) ?: return
         correction = MotionCorrection(
@@ -58,10 +66,6 @@ internal class MapMotionSmoother(
             longitudeOffset = shortestLongitudeDelta(
                 uncorrectedAfterFix.longitude,
                 renderedBeforeFix.longitude,
-            ),
-            bearingOffset = shortestBearingDelta(
-                uncorrectedAfterFix.bearing,
-                renderedBeforeFix.bearing,
             ),
             speedOffset = renderedBeforeFix.speedMps - uncorrectedAfterFix.speedMps,
             startedAtMs = correctionStartMs,
@@ -72,7 +76,7 @@ internal class MapMotionSmoother(
     fun positionAt(nowElapsedRealtimeMs: Long): MapMotionSample? {
         val raw = rawPositionAt(nowElapsedRealtimeMs) ?: return null
         val activeCorrection = correction
-        val rendered = if (activeCorrection == null || correctionDurationMs <= 0L) {
+        val position = if (activeCorrection == null || correctionDurationMs <= 0L) {
             raw
         } else {
             val progress = (
@@ -86,11 +90,16 @@ internal class MapMotionSmoother(
                 longitude = normalizeLongitude(
                     raw.longitude + activeCorrection.longitudeOffset * remaining
                 ),
-                bearing = normalizeDegrees(
-                    raw.bearing + activeCorrection.bearingOffset * remaining.toFloat()
-                ),
                 speedMps = raw.speedMps + activeCorrection.speedOffset * remaining.toFloat(),
             )
+        }
+        // Turn toward the newest GPS course independently of the delayed position.
+        val turnElapsedMs = nowElapsedRealtimeMs - turnStartedAtMs
+        val rendered = if (turnOffset != 0f && turnElapsedMs < TURN_DURATION_MS) {
+            val remaining = 1f - turnElapsedMs.coerceAtLeast(0L).toFloat() / TURN_DURATION_MS
+            position.copy(bearing = normalizeDegrees(position.bearing + turnOffset * remaining))
+        } else {
+            position
         }
         lastRendered = rendered
         lastRenderedAtMs = nowElapsedRealtimeMs
@@ -145,11 +154,10 @@ internal class MapMotionSmoother(
         fraction: Double,
     ): MapMotionSample {
         val progress = fraction.coerceIn(0.0, 1.0)
-        val bearingDelta = shortestBearingDelta(start.bearing, end.bearing)
         return MapMotionSample(
             latitude = start.latitude + (end.latitude - start.latitude) * progress,
             longitude = interpolateLongitude(start.longitude, end.longitude, progress),
-            bearing = normalizeDegrees(start.bearing + bearingDelta * progress.toFloat()),
+            bearing = end.bearing,
             speedMps = start.speedMps + (end.speedMps - start.speedMps) * progress.toFloat(),
             elapsedRealtimeMs = start.elapsedRealtimeMs +
                 ((end.elapsedRealtimeMs - start.elapsedRealtimeMs) * progress).toLong(),
@@ -193,13 +201,13 @@ internal class MapMotionSmoother(
     private companion object {
         const val EARTH_RADIUS_METRES = 6_371_000.0
         const val MIN_PREDICTION_SPEED_MPS = .8f
+        const val TURN_DURATION_MS = 150L
         const val RESET_AFTER_GAP_MS = 10_000L
     }
 
     private data class MotionCorrection(
         val latitudeOffset: Double,
         val longitudeOffset: Double,
-        val bearingOffset: Float,
         val speedOffset: Float,
         val startedAtMs: Long,
     )

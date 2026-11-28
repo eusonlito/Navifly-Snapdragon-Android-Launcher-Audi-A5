@@ -121,8 +121,8 @@ Para ofrecer un comportamiento comparable al de otros mapas:
 
 ### 3.3 Orientación
 
-> Implementado: `bearing` GPS con suavizado (35 % por corrección, sólo a partir
-> de 2,5 m/s), último rumbo válido congelado y camino angular más corto. Lo
+> La cámara sigue el último rumbo GPS válido desde 2,5 m/s. Completa el giro
+> por el camino angular más corto en 150 ms y conserva el rumbo a baja velocidad. Lo
 > relativo a sensores de orientación y al ajuste `Norte arriba` es objetivo no
 > implementado.
 

@@ -66,7 +66,7 @@ class LocationValidatorTest {
             nowElapsedMillis = 1_000,
         ) as LocationDecision.Accepted
 
-        assertEquals(357f, gps.location.bearing, 0.001f)
+        assertEquals(10f, gps.location.bearing, 0.001f)
         assertEquals(10f, gps.location.travelBearing)
 
         val network = validator.evaluate(
@@ -99,7 +99,9 @@ class LocationValidatorTest {
 
         assertEquals(null, accept(LocationProvider.GPS, 90f, 0f, 1).travelBearing)
         assertEquals(180f, accept(LocationProvider.GPS, 180f, 10f, 2).travelBearing)
-        assertEquals(180f, accept(LocationProvider.GPS, null, 0f, 3).travelBearing)
+        val stopped = accept(LocationProvider.GPS, 270f, 0f, 3)
+        assertEquals(180f, stopped.travelBearing)
+        assertEquals(180f, stopped.bearing, 0f)
         assertEquals(0f, accept(LocationProvider.GPS, 0f, 10f, 4).travelBearing)
         assertEquals(null, accept(LocationProvider.NETWORK, null, 0f, 21).travelBearing)
     }
