@@ -102,7 +102,8 @@ La interacción es mínima para evitar distracciones:
 * Las muestras GPS tienen prioridad. La ubicación de red sólo se acepta si no
   existe una muestra GPS reciente, evitando alternancias entre precisiones.
 * A partir de 9 km/h, la cámara gira hacia el último rumbo GPS válido por el
-  camino angular más corto en 150 ms. Por debajo de esa velocidad conserva el rumbo.
+  camino angular más corto, en un giro continuo que dura lo mismo que el
+  intervalo entre posiciones GPS. Por debajo de esa velocidad conserva el rumbo.
 * Un gesto de pellizco permite zoom fraccionario continuo entre 0 y 18. El
   valor se persiste por estilo y se restaura entre sesiones.
 * MapLibre mantiene tiles vectoriales en memoria durante cambios de cámara y zoom, sin
@@ -217,7 +218,27 @@ interpolación retrasado.
 El suavizador conserva el último frame realmente mostrado y, cuando una nueva
 muestra modifica la trayectoria, absorbe durante 750 ms la diferencia entre la
 predicción anterior y el nuevo recorrido. Esta corrección se aplica a la posición y a la
-velocidad. El giro de la cámara sigue su propia transición de 150 ms. Así se
+velocidad. Así se
 evita el salto lateral que una predicción recta producía al
 entrar en una curva, manteniendo acotada la predicción cuando deja de llegar
 señal GPS.
+
+El giro de la cámara es independiente de esa corrección. El GPS entrega un
+rumbo por posición, normalmente una por segundo; girar directamente a cada
+rumbo muestra una curva como una serie de giros cortos con pausas entre ellos.
+En su lugar:
+
+* Al llegar una posición, la cámara barre a ritmo constante desde el rumbo que
+  se ve en pantalla hasta el nuevo, durante el mismo tiempo que separa las dos
+  últimas posiciones (entre 250 y 1.500 ms). En una curva sostenida, cada
+  barrido enlaza con el siguiente y el giro no se detiene.
+* Un seguidor con amortiguamiento crítico redondea los cambios de ritmo entre
+  barridos y frena al llegar al rumbo final sin sobrepasarlo ni retroceder.
+* No se extrapola el giro: predecirlo a partir de rumbos consecutivos amplifica
+  el ruido del GPS y se pasa de largo al terminar la curva. A cambio, el mapa
+  va aproximadamente un intervalo GPS por detrás del rumbo real.
+* Tras una pausa de más de un segundo sin dibujar, el rumbo salta al valor
+  vigente en lugar de reproducir el giro pendiente.
+
+Sobre los trayectos grabados en el coche, la cámara pasa de estar parada el
+94 % del tiempo en curva (transición de 150 ms por posición) a menos del 1 %.

@@ -7,6 +7,10 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class MapMotionSmootherTest {
+    private companion object {
+        const val FRAME_MS = 16L
+    }
+
     @Test
     fun `interpolates between fixes at delayed render time`() {
         val smoother = MapMotionSmoother(interpolationDelayMs = 250L)
@@ -21,16 +25,54 @@ class MapMotionSmootherTest {
 
     @Test
     fun `turn crosses north by the short arc even when another fix arrives mid-turn`() {
-        val smoother = MapMotionSmoother()
         val start = MapMotionSample(43.0, -8.0, 350f, 10f, 1_000L)
-        smoother.add(start)
-        smoother.positionAt(1_990L)
-        smoother.add(start.copy(bearing = 10f, elapsedRealtimeMs = 2_000L))
-        assertEquals(0f, requireNotNull(smoother.positionAt(2_075L)).bearing, .01f)
-        smoother.add(start.copy(bearing = 340f, elapsedRealtimeMs = 2_075L))
-        assertEquals(0f, requireNotNull(smoother.positionAt(2_075L)).bearing, .01f)
-        assertEquals(350f, requireNotNull(smoother.positionAt(2_150L)).bearing, .01f)
-        assertEquals(340f, requireNotNull(smoother.positionAt(2_225L)).bearing, .01f)
+        val frames = drive(
+            start,
+            until = 4_500L,
+            start.copy(bearing = 10f, elapsedRealtimeMs = 2_000L),
+            start.copy(bearing = 340f, elapsedRealtimeMs = 2_500L),
+        )
+
+        // Every heading stays within the 30 degrees around north that the courses span.
+        frames.forEach { (_, heading) ->
+            assertTrue("heading $heading", shortestDelta(0f, heading) in -20.01f..10.01f)
+        }
+        assertTrue(frames.any { (_, heading) -> shortestDelta(350f, heading) > 5f })
+        assertEquals(340f, frames.last().second, .1f)
+    }
+
+    @Test
+    fun `steady turn rotates continuously instead of once per fix`() {
+        val start = MapMotionSample(43.0, -8.0, 0f, 10f, 1_000L)
+        // One fix per second, 20 degrees further each time, as in a real curve.
+        val fixes = (1..6).map { second ->
+            start.copy(bearing = second * 20f, elapsedRealtimeMs = 1_000L + second * 1_000L)
+        }
+        val frames = drive(start, until = 8_000L, *fixes.toTypedArray())
+
+        // Once the turn is under way the camera never pauses, speeds up or swings back.
+        val settled = rates(frames.filter { (time, _) -> time in 3_500L..8_000L })
+        assertTrue("slowest ${settled.min()}", settled.min() > 19f)
+        assertTrue("fastest ${settled.max()}", settled.max() < 21f)
+    }
+
+    @Test
+    fun `turn eases in and out without overshooting`() {
+        val start = MapMotionSample(43.0, -8.0, 0f, 10f, 1_000L)
+        val frames = drive(start, until = 4_000L, start.copy(bearing = 40f, elapsedRealtimeMs = 2_000L))
+
+        val speeds = rates(frames)
+        val largestChange = speeds.zipWithNext { a, b -> kotlin.math.abs(b - a) }.max()
+        // The sweep runs at 40 degrees per second; no frame changes the speed by a quarter of it.
+        assertTrue("largest change $largestChange", largestChange < 10f)
+        // It never turns back, so it never passes the new course either.
+        assertTrue("slowest ${speeds.min()}", speeds.min() > -.001f)
+        // The turn lasts about one fix interval, not a 150 ms flick, then holds the course.
+        val at = { time: Long -> frames.first { it.first >= time }.second }
+        assertTrue(at(2_250L) < 10f)
+        assertTrue(at(3_000L) > 30f)
+        assertEquals(40f, at(3_500L), .1f)
+        assertEquals(40f, frames.last().second, .01f)
     }
 
     @Test
@@ -111,9 +153,43 @@ class MapMotionSmootherTest {
         assertEquals(beforeTurn.latitude, afterTurn.latitude, 0.000001)
         assertEquals(beforeTurn.longitude, afterTurn.longitude, 0.000001)
         assertEquals(beforeTurn.bearing, afterTurn.bearing, 0.1f)
-        assertEquals(45f, requireNotNull(smoother.positionAt(3_075L)).bearing, 0.1f)
-        assertEquals(90f, requireNotNull(smoother.positionAt(3_150L)).bearing, 0.1f)
+        val turn = generateSequence(3_016L) { it + FRAME_MS }
+            .takeWhile { it <= 4_600L }
+            .map { requireNotNull(smoother.positionAt(it)).bearing }
+            .toList()
+        assertTrue(turn.zipWithNext().all { (a, b) -> shortestDelta(a, b) > -.001f })
+        assertEquals(90f, turn.last(), 0.1f)
     }
+
+    /**
+     * Draws every frame from [start] to [until] at the display rate, feeding each
+     * fix when its time comes. Returns the time and heading of each frame.
+     */
+    private fun drive(
+        start: MapMotionSample,
+        until: Long,
+        vararg fixes: MapMotionSample,
+    ): List<Pair<Long, Float>> {
+        val smoother = MapMotionSmoother()
+        smoother.add(start)
+        val pending = fixes.toMutableList()
+        val frames = mutableListOf<Pair<Long, Float>>()
+        var time = start.elapsedRealtimeMs
+        while (time <= until) {
+            while (pending.isNotEmpty() && pending.first().elapsedRealtimeMs <= time) {
+                smoother.add(pending.removeAt(0))
+            }
+            frames += time to requireNotNull(smoother.positionAt(time)).bearing
+            time += FRAME_MS
+        }
+        return frames
+    }
+
+    /** Rotation speed between consecutive frames, in degrees per second. */
+    private fun rates(frames: List<Pair<Long, Float>>): List<Float> =
+        frames.zipWithNext { (_, a), (_, b) -> shortestDelta(a, b) / (FRAME_MS / 1_000f) }
+
+    private fun shortestDelta(from: Float, to: Float): Float = ((to - from + 540f) % 360f) - 180f
 
     @Test
     fun `camera threshold accumulates sub-pixel movement`() {

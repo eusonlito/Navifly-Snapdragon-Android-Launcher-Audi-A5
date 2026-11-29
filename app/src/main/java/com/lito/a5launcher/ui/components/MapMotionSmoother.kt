@@ -7,6 +7,7 @@ import com.lito.a5launcher.shortestBearingDelta
 import kotlin.math.asin
 import kotlin.math.atan2
 import kotlin.math.cos
+import kotlin.math.exp
 import kotlin.math.min
 import kotlin.math.sin
 
@@ -25,6 +26,15 @@ internal data class MapMotionSample(
  * interpolated. Once the newest fix is reached, movement is projected only for
  * a short bounded horizon; a missing GPS signal can therefore never create
  * indefinite dead reckoning.
+ *
+ * The heading is handled apart from the position. GPS courses arrive once per
+ * fix, so turning straight to each one shows a curve as a series of short
+ * rotations. Instead the camera sweeps from the heading on screen to the new
+ * course during one whole fix interval, which keeps a steady turn at a steady
+ * rate, and a critically damped follower rounds every change of rate and eases
+ * into the final course without ever passing it. Nothing is extrapolated:
+ * predicting the turn from consecutive courses amplifies GPS noise and
+ * overshoots when the curve ends.
  */
 internal class MapMotionSmoother(
     private val interpolationDelayMs: Long = 250L,
@@ -37,8 +47,18 @@ internal class MapMotionSmoother(
     private var lastRendered: MapMotionSample? = null
     private var lastRenderedAtMs: Long = 0L
     private var correction: MotionCorrection? = null
-    private var turnStartedAtMs = 0L
-    private var turnOffset = 0f
+
+    // Heading in unwrapped degrees, so sweeps across north stay continuous.
+    private var sweepFrom = 0f
+    private var sweepTo = 0f
+    private var sweepBearing = 0f
+    private var sweepStartedAtMs = 0L
+    private var sweepDurationMs = 0L
+    private var heading = 0f
+    private var headingRate = 0f
+    private var headingSweep = 0f
+    private var headingAtMs = 0L
+    private var headingKnown = false
 
     @Synchronized
     fun add(sample: MapMotionSample) {
@@ -49,16 +69,16 @@ internal class MapMotionSmoother(
             latest = sample
             correction = null
             lastRendered = null
-            turnOffset = 0f
+            headingKnown = false
             return
         }
         previous = current
         latest = sample
         val renderedBeforeFix = lastRendered ?: return
-        if (sample.bearing != current.bearing) {
-            turnOffset = shortestBearingDelta(sample.bearing, renderedBeforeFix.bearing)
-            turnStartedAtMs = sample.elapsedRealtimeMs
-        }
+        startSweep(
+            toBearing = sample.bearing,
+            fixIntervalMs = sample.elapsedRealtimeMs - current.elapsedRealtimeMs,
+        )
         val correctionStartMs = lastRenderedAtMs
         val uncorrectedAfterFix = rawPositionAt(correctionStartMs) ?: return
         correction = MotionCorrection(
@@ -93,17 +113,71 @@ internal class MapMotionSmoother(
                 speedMps = raw.speedMps + activeCorrection.speedOffset * remaining.toFloat(),
             )
         }
-        // Turn toward the newest GPS course independently of the delayed position.
-        val turnElapsedMs = nowElapsedRealtimeMs - turnStartedAtMs
-        val rendered = if (turnOffset != 0f && turnElapsedMs < TURN_DURATION_MS) {
-            val remaining = 1f - turnElapsedMs.coerceAtLeast(0L).toFloat() / TURN_DURATION_MS
-            position.copy(bearing = normalizeDegrees(position.bearing + turnOffset * remaining))
-        } else {
-            position
-        }
+        val bearing = headingAt(nowElapsedRealtimeMs, fallbackBearing = raw.bearing)
+        val rendered = if (bearing == position.bearing) position else position.copy(bearing = bearing)
         lastRendered = rendered
         lastRenderedAtMs = nowElapsedRealtimeMs
         return rendered
+    }
+
+    /** Starts a steady sweep from the heading on screen to [toBearing]. */
+    private fun startSweep(toBearing: Float, fixIntervalMs: Long) {
+        // An unchanged course lets the running sweep finish instead of stretching it.
+        if (!headingKnown || toBearing == sweepBearing) return
+        val shown = sweepAt(lastRenderedAtMs)
+        sweepFrom = shown
+        sweepTo = shown + shortestBearingDelta(normalizeDegrees(shown), toBearing)
+        sweepBearing = toBearing
+        sweepStartedAtMs = lastRenderedAtMs
+        sweepDurationMs = fixIntervalMs.coerceIn(MIN_SWEEP_MS, MAX_SWEEP_MS)
+    }
+
+    private fun sweepAt(nowElapsedRealtimeMs: Long): Float {
+        if (sweepDurationMs <= 0L) return sweepTo
+        val progress = (
+            (nowElapsedRealtimeMs - sweepStartedAtMs).toFloat() / sweepDurationMs
+            ).coerceIn(0f, 1f)
+        return sweepFrom + (sweepTo - sweepFrom) * progress
+    }
+
+    /**
+     * Follows the sweep with a critically damped spring: it settles on a steady
+     * sweep a constant [HEADING_STIFFNESS]-dependent moment behind it, rounds
+     * the changes of rate and never overshoots. The step is the exact solution
+     * for a sweep that moved evenly since the last frame, stable for any frame time.
+     */
+    private fun headingAt(nowElapsedRealtimeMs: Long, fallbackBearing: Float): Float {
+        val elapsedMs = nowElapsedRealtimeMs - headingAtMs
+        if (!headingKnown || elapsedMs > HEADING_SNAP_AFTER_MS) {
+            val start = if (headingKnown) sweepAt(nowElapsedRealtimeMs) else fallbackBearing
+            if (!headingKnown) {
+                sweepFrom = start
+                sweepTo = start
+                sweepBearing = fallbackBearing
+                sweepDurationMs = 0L
+            }
+            heading = start
+            headingRate = 0f
+            headingSweep = start
+            headingAtMs = nowElapsedRealtimeMs
+            headingKnown = true
+            return normalizeDegrees(heading)
+        }
+        if (elapsedMs <= 0L) return normalizeDegrees(heading)
+        val seconds = elapsedMs / 1_000f
+        val sweep = sweepAt(nowElapsedRealtimeMs)
+        val sweepRate = (sweep - headingSweep) / seconds
+        // Distance to where the follower settles behind an evenly moving sweep.
+        val settledLag = 2f * sweepRate / HEADING_STIFFNESS
+        val offset = heading - headingSweep + settledLag
+        val relativeRate = headingRate - sweepRate
+        val decay = exp(-HEADING_STIFFNESS * seconds)
+        val drive = relativeRate + HEADING_STIFFNESS * offset
+        heading = sweep - settledLag + (offset + drive * seconds) * decay
+        headingRate = sweepRate + (relativeRate - drive * HEADING_STIFFNESS * seconds) * decay
+        headingSweep = sweep
+        headingAtMs = nowElapsedRealtimeMs
+        return normalizeDegrees(heading)
     }
 
     private fun rawPositionAt(nowElapsedRealtimeMs: Long): MapMotionSample? {
@@ -201,7 +275,14 @@ internal class MapMotionSmoother(
     private companion object {
         const val EARTH_RADIUS_METRES = 6_371_000.0
         const val MIN_PREDICTION_SPEED_MPS = .8f
-        const val TURN_DURATION_MS = 150L
+        // A sweep lasts as long as the gap between the two fixes that define it.
+        const val MIN_SWEEP_MS = 250L
+        const val MAX_SWEEP_MS = 1_500L
+        // Natural frequency of the follower, in rad/s: it trails a steady sweep
+        // by 2/16 s and rounds each change of rate in about a quarter of a second.
+        const val HEADING_STIFFNESS = 16f
+        // After a pause this long the heading jumps instead of replaying the gap.
+        const val HEADING_SNAP_AFTER_MS = 1_000L
         const val RESET_AFTER_GAP_MS = 10_000L
     }
 
