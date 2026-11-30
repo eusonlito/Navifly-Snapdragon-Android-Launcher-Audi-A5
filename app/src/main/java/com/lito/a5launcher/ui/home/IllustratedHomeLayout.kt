@@ -2,9 +2,10 @@ package com.lito.a5launcher.ui.home
 
 import androidx.compose.foundation.Canvas
 import com.lito.a5launcher.R
-import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.res.imageResource
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -238,6 +239,7 @@ internal fun IllustratedHomeLayout(
             MoonTerrain(
                 mapBottom = mapTop + mapHeight,
                 overlap = groundInset,
+                footerTop = h - margin - footerHeight,
                 modifier = Modifier.fillMaxSize().zIndex(1f).startupOutlineAlpha(state.startupProgress),
             )
             MoonCharacters(state, leftDial, rightDial)
@@ -516,8 +518,8 @@ private fun IllustratedBackdrop(
 
 /** Static foreground shared by the map and both dial rims. */
 @Composable
-private fun MoonTerrain(mapBottom: Dp, overlap: Dp, modifier: Modifier) {
-    val terrain = ImageBitmap.imageResource(R.drawable.illustration_moon_ground)
+private fun MoonTerrain(mapBottom: Dp, overlap: Dp, footerTop: Dp, modifier: Modifier) {
+    val crater = painterResource(R.drawable.illustration_moon_crater)
     val filter = illustratedArtworkFilter()
     Box(modifier.drawWithCache {
         val apex = (mapBottom - overlap).toPx()
@@ -533,19 +535,32 @@ private fun MoonTerrain(mapBottom: Dp, overlap: Dp, modifier: Modifier) {
             0f to Color(0xFFDAB6EE), .24f to Color(0xFFBD8DDB), 1f to Color(0xFF8254AE),
             startY = apex, endY = size.height,
         )
-        val half = size.width / 2f
-        val tile = Rect(0f, apex, half, size.height)
+        val sprite = crater.intrinsicSize
+        val aspect = sprite.width / sprite.height
+        fun craterBounds(xFraction: Float, widthInHeights: Float, depth: Float): Rect {
+            val x = size.width * xFraction
+            val width = minOf(size.height * widthInHeights, size.width * .10f)
+            // The higher x-distance gives the lower horizon under either end of the rim.
+            val distance = (kotlin.math.abs(2f * x - size.width) + width) / size.width
+            val horizon = apex + (edge - apex) * distance * distance
+            val band = (footerTop.toPx() - horizon).coerceAtLeast(0f)
+            val h = minOf(width / aspect, band * .64f)
+            return Rect(Offset(x - h * aspect / 2f, horizon + (band - h) * depth), Size(h * aspect, h))
+        }
+        val craters = listOf(
+            craterBounds(.22f, .095f, .53f),
+            craterBounds(.36f, .22f, .58f),
+            craterBounds(.56f, .075f, .29f),
+            craterBounds(.72f, .16f, .62f),
+        )
         onDrawBehind {
             drawPath(surface, soil, colorFilter = filter)
-            clipPath(surface) {
-                fun DrawScope.drawSoil() = inArt(terrain, tile) {
-                    // Compress the distant crater field into the visible band above the footer.
-                    drawArtSlice(terrain, 0, 158, terrain.width, 82, 0, 98, .62f, filter)
-                    drawArtSlice(terrain, 0, 240, terrain.width, terrain.height - 240,
-                        98, terrain.height - 98, .62f, filter)
+            for (bounds in craters) {
+                translate(bounds.left, bounds.top) {
+                    scale(bounds.width / sprite.width, pivot = Offset.Zero) {
+                        with(crater) { draw(sprite, colorFilter = filter) }
+                    }
                 }
-                drawSoil()
-                scale(-1f, 1f, pivot = Offset(half, 0f)) { drawSoil() }
             }
         }
     })

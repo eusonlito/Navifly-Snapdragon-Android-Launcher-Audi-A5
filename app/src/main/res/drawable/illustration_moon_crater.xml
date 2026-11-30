@@ -1,0 +1,17 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="112dp" android:height="32dp"
+    android:viewportWidth="112" android:viewportHeight="32">
+    <!-- The low banks taper into the soil around the elliptical opening. -->
+    <path android:fillColor="#AA78C6"
+        android:pathData="M2,25 C13,24 15,21 21,14 C25,8 37,4 54,3 C74,2 87,5 91,12 C94,18 98,22 110,23 C104,27 93,28 84,26 C64,31 42,31 25,27 C16,29 9,28 2,25Z" />
+    <path android:fillColor="#CDA0E5"
+        android:pathData="M8,25 C18,22 19,14 27,10 C34,6 47,4 60,4 C74,4 85,6 89,11 C94,19 94,22 103,24 C94,25 89,22 84,20 C69,27 39,27 26,20 C22,24 16,26 8,25Z" />
+    <path android:fillColor="#74468F"
+        android:pathData="M24,15 C24,9 38,5 56,5 C74,4 88,7 89,12 C90,17 78,21 59,22 C41,23 26,21 24,15Z" />
+    <path android:fillColor="#E7C3F4"
+        android:pathData="M26,14 C26,10 40,7 57,6 C74,6 85,8 87,12 C86,16 74,19 59,20 C42,21 28,19 26,14Z" />
+    <path android:fillColor="#8756A3"
+        android:pathData="M29,14 C29,11 41,8 57,8 C72,7 83,9 84,12 C85,15 72,18 58,18 C43,19 31,18 29,14Z" />
+    <path android:fillColor="#684182"
+        android:pathData="M29,14 C29,11 42,8 57,8 C72,7 82,9 84,12 C77,10 65,10 55,11 C44,11 36,13 32,16 C30,15 29,15 29,14Z" />
+</vector>
