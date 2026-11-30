@@ -78,25 +78,35 @@ internal data class Footprint(val left: Dp, val top: Dp, val width: Dp, val heig
 }
 
 /** Map window between the instruments: a rounded rectangle with their outlines cut out. */
-private class CutoutMapShape(private val corner: Dp, private val cutouts: List<Footprint>) : Shape {
-    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline =
-        Outline.Generic(cutoutMapPath(size, density, corner, cutouts))
-}
+private class CutoutMapShape(
+    private val corner: Dp,
+    private val cutouts: List<Footprint>,
+    private val horizonRise: Dp,
+) : Shape {
+    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline.Generic =
+        with(density) {
+            val window = Path().apply {
+                addRoundRect(RoundRect(Rect(Offset.Zero, size), CornerRadius(corner.toPx())))
+            }
+            val holes = Path()
+            cutouts.forEach { cut ->
+                holes.addRoundRect(
+                    RoundRect(
+                        Rect(cut.left.toPx(), cut.top.toPx(), cut.right.toPx(), (cut.top + cut.height).toPx()),
+                        CornerRadius(cut.radius.toPx()),
+                    ),
+                )
+            }
+            val frame = Path.combine(PathOperation.Difference, window, holes)
+            if (horizonRise == 0.dp) return@with Outline.Generic(frame)
 
-private fun cutoutMapPath(size: Size, density: Density, corner: Dp, cutouts: List<Footprint>): Path = with(density) {
-    val base = Path().apply {
-        addRoundRect(RoundRect(Rect(Offset.Zero, size), CornerRadius(corner.toPx())))
-    }
-    val holes = Path()
-    cutouts.forEach { cut ->
-        holes.addRoundRect(
-            RoundRect(
-                Rect(cut.left.toPx(), cut.top.toPx(), cut.right.toPx(), (cut.top + cut.height).toPx()),
-                CornerRadius(cut.radius.toPx()),
-            ),
-        )
-    }
-    Path.combine(PathOperation.Difference, base, holes)
+            val ground = Path().apply {
+                moveTo(0f, size.height)
+                quadraticTo(size.width / 2f, size.height - 2f * horizonRise.toPx(), size.width, size.height)
+                close()
+            }
+            Outline.Generic(Path.combine(PathOperation.Difference, frame, ground))
+        }
 }
 
 private val FooterWeights = mapOf(
@@ -179,9 +189,10 @@ internal fun IllustratedHomeLayout(
         }
         val visibleStart = cutouts[0].right
         val visibleEnd = mapWidth - cutouts[1].left
-        val mapShape = remember(corner, cutouts) { CutoutMapShape(corner, cutouts) }
-        val viewport = remember(visibleStart, visibleEnd, corner) {
-            MapViewportSpec(obscuredLeft = visibleStart, obscuredRight = visibleEnd, cornerRadius = corner)
+        val horizonRise = if (style == IllustratedStyle.MOON) mapHeight * .075f else 0.dp
+        val mapShape = remember(corner, cutouts, horizonRise) { CutoutMapShape(corner, cutouts, horizonRise) }
+        val viewport = remember(visibleStart, visibleEnd, horizonRise, corner) {
+            MapViewportSpec(obscuredLeft = visibleStart, obscuredRight = visibleEnd, obscuredBottom = horizonRise, cornerRadius = corner)
         }
 
         IllustratedBackdrop(
@@ -208,18 +219,20 @@ internal fun IllustratedHomeLayout(
             slots.map(Modifier.fillMaxSize(), viewport)
             StartupMapCover(state)
             // Statistics replace only the map window, between the instruments.
-            slots.mapOverlay(this, PaddingValues(start = visibleStart, end = visibleEnd))
+            slots.mapOverlay(this, PaddingValues(start = visibleStart, end = visibleEnd, bottom = horizonRise))
         }
         // Thin frame in the instruments' style; along the cutouts it runs under
         // their rims, so it only shows on the map's free edges.
-        Canvas(
+        Box(
             Modifier
                 .offset(x = mapLeft, y = mapTop)
                 .size(mapWidth, mapHeight)
-                .startupOutlineAlpha(state.startupProgress),
-        ) {
-            drawMapFrame(style, palette, cutoutMapPath(size, this, corner, cutouts), night)
-        }
+                .startupOutlineAlpha(state.startupProgress)
+                .drawWithCache {
+                    val outline = mapShape.createOutline(size, layoutDirection, this).path
+                    onDrawBehind { drawMapFrame(style, palette, outline, night) }
+                },
+        )
         Box(Modifier.offset(x = left.left, y = left.top).size(left.width, left.height).zIndex(1f)) {
             IllustratedSpeedInstrument(style, state, left.width)
         }
@@ -488,7 +501,8 @@ private fun IllustratedBackdrop(
                         // they meet seamlessly in the middle and the planet hill sits at both edges.
                         val half = size.width / 2f
                         val lunar = checkNotNull(ground)
-                        val rightGround = lunar.rectAboveBase(half + half / 2f, size.height, half)
+                        val groundHeight = maxOf(half * lunar.height / lunar.width, size.height * .61f)
+                        val rightGround = Rect(half, size.height - groundHeight, size.width, size.height)
                         drawArt(lunar, rightGround, filter = filter)
                         scale(-1f, 1f, pivot = Offset(half, 0f)) { drawArt(lunar, rightGround, filter = filter) }
                     }
