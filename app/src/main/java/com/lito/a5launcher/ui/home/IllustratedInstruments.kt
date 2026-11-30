@@ -72,7 +72,7 @@ internal fun IllustratedSpeedInstrument(style: IllustratedStyle, state: HomeStat
             R.drawable.illustration_sub_seabase,
             R.drawable.illustration_sub_fish,
         )
-        IllustratedStyle.MOON -> listOf(R.drawable.illustration_moon_astronaut, R.drawable.illustration_moon_rocket)
+        IllustratedStyle.MOON -> emptyList()
     }.map { ImageBitmap.imageResource(it) }
     // Inside the porthole the scale fits its opening; the Moon dial is drawn whole.
     val spec = when (style) {
@@ -110,26 +110,48 @@ internal fun IllustratedSpeedInstrument(style: IllustratedStyle, state: HomeStat
             unitColor = palette.unit,
             centerY = size * if (style == IllustratedStyle.MOON) .44f else .5f,
         )
+        if (style == IllustratedStyle.SUBMARINE) {
+            Canvas(Modifier.fillMaxSize().startupOutlineAlpha(state.startupProgress)) {
+                val d = this.size.width
+                drawSwimmingFish(art[2], art[2].rectCentered(d * .09f, d * .07f, d * .2f), motion[TripGesture.FISH], filter)
+            }
+            TripTapTarget(TripGesture.FISH) { (d) -> art[2].rectCentered(d * .09f, d * .07f, d * .2f) }
+            TripTapTarget(TripGesture.SHOAL) { (d) -> art[1].rectAboveBase(d * .5f, d * .9f, d * .5f) }
+        }
+    }
+}
+
+@Composable
+internal fun MoonCharacters(state: HomeState, leftDial: Modifier, rightDial: Modifier) {
+    val motion = LocalTripArt.current
+    val filter = illustratedArtworkFilter()
+    Box(leftDial) {
+        val astronaut = ImageBitmap.imageResource(R.drawable.illustration_moon_astronaut)
+        val rocket = ImageBitmap.imageResource(R.drawable.illustration_moon_rocket)
         Canvas(Modifier.fillMaxSize().startupOutlineAlpha(state.startupProgress)) {
-            val d = this.size.width
-            when (style) {
-                IllustratedStyle.SUBMARINE -> drawSwimmingFish(art[2], art[2].rectCentered(d * .09f, d * .07f, d * .2f), motion[TripGesture.FISH], filter)
-                IllustratedStyle.MOON -> {
-                    drawLunarSurvey(art[0], art[0].rectAboveBase(d * .5f, d * .99f, d * .25f), motion[TripGesture.ASTRONAUT], filter)
-                    drawMoonLaunch(art[1], art[1].rectAboveBase(d * .05f, d * .99f, d * .13f), motion[TripGesture.MOON_LAUNCH], filter)
-                }
-            }
+            val d = size.width
+            drawLunarSurvey(astronaut, astronaut.rectAboveBase(d * .5f, d * .99f, d * .25f), motion[TripGesture.ASTRONAUT], filter)
+            drawMoonLaunch(rocket, rocket.rectAboveBase(d * .05f, d * .99f, d * .13f), motion[TripGesture.MOON_LAUNCH], filter)
         }
-        when (style) {
-            IllustratedStyle.SUBMARINE -> {
-                TripTapTarget(TripGesture.FISH) { (d) -> art[2].rectCentered(d * .09f, d * .07f, d * .2f) }
-                TripTapTarget(TripGesture.SHOAL) { (d) -> art[1].rectAboveBase(d * .5f, d * .9f, d * .5f) }
-            }
-            IllustratedStyle.MOON -> {
-                TripTapTarget(TripGesture.ASTRONAUT) { (d) -> art[0].rectAboveBase(d * .5f, d * .99f, d * .25f) }
-                TripTapTarget(TripGesture.MOON_LAUNCH) { (d) -> art[1].rectAboveBase(d * .05f, d * .99f, d * .13f) }
-            }
+        TripTapTarget(TripGesture.ASTRONAUT) { (d) -> astronaut.rectAboveBase(d * .5f, d * .99f, d * .25f) }
+        TripTapTarget(TripGesture.MOON_LAUNCH) { (d) -> rocket.rectAboveBase(d * .05f, d * .99f, d * .13f) }
+    }
+    Box(rightDial) {
+        val ufo = ImageBitmap.imageResource(R.drawable.illustration_moon_alien_ufo)
+        val robot = ImageBitmap.imageResource(R.drawable.illustration_moon_robot)
+        Canvas(Modifier.fillMaxSize().startupOutlineAlpha(state.startupProgress)) {
+            val d = size.width
+            val p = motion[TripGesture.UFO]
+            val bob = artWave(p)
+            val ship = ufo.rectCentered(d * (.5f + .12f * bob * sin(p * 8f)), d * (.68f - .044f * bob), d * .28f)
+            val base = robot.rectAboveBase(d * .93f, d, d * .19f)
+            if (p > 0f) drawUfoBeam(ship, d * .815f, base.center, p)
+            rotate(15f * bob * sin(p * 9f), ship.center) { drawArt(ufo, ship, filter = filter) }
+            drawArt(robot, base, filter = filter)
+            drawRobotHeart(robot, base, motion[TripGesture.HEART])
         }
+        TripTapTarget(TripGesture.UFO) { (d) -> ufo.rectCentered(d * .5f, d * .68f, d * .28f) }
+        TripTapTarget(TripGesture.HEART) { (d) -> robot.rectAboveBase(d * .93f, d, d * .19f) }
     }
 }
 
@@ -142,8 +164,6 @@ internal fun IllustratedRpmInstrument(style: IllustratedStyle, state: HomeState,
     val fraction = animatedGaugeFraction(state.rpm, RPM_SCALE_MAX, rpm = true)
     when (style) {
         IllustratedStyle.MOON -> Box(Modifier.size(width, height)) {
-            val ufo = ImageBitmap.imageResource(R.drawable.illustration_moon_alien_ufo)
-            val robot = ImageBitmap.imageResource(R.drawable.illustration_moon_robot)
             Canvas(Modifier.fillMaxSize().startupOutlineAlpha(state.startupProgress)) { drawNeonDial(palette) }
             IllustratedArcGauge(
                 fraction,
@@ -165,21 +185,11 @@ internal fun IllustratedRpmInstrument(style: IllustratedStyle, state: HomeState,
             )
             Canvas(Modifier.fillMaxSize().startupOutlineAlpha(state.startupProgress)) {
                 val d = size.width
-                val p = motion[TripGesture.UFO]
-                val bob = artWave(p)
-                val ship = ufo.rectCentered(d * (.5f + .12f * bob * sin(p * 8f)), d * (.68f - .044f * bob), d * .28f)
-                val base = robot.rectAboveBase(d * .93f, d, d * .19f)
-                if (p > 0f) drawUfoBeam(ship, d * .815f, base.center, p)
-                rotate(15f * bob * sin(p * 9f), ship.center) { drawArt(ufo, ship, filter = filter) }
-                drawArt(robot, base, filter = filter)
-                drawRobotHeart(robot, base, motion[TripGesture.HEART])
                 val badge = Offset(d * .5f, d * .89f)
                 drawCircle(palette.panel, d * .07f, badge)
                 drawGlow(Path().apply { addOval(Rect(badge, d * .07f)) }, palette.frame)
             }
             GearText(state, (width.value * .085f).sp, palette.content, Modifier.align(Alignment.TopCenter), height * .89f)
-            TripTapTarget(TripGesture.UFO) { (d) -> ufo.rectCentered(d * .5f, d * .68f, d * .28f) }
-            TripTapTarget(TripGesture.HEART) { (d) -> robot.rectAboveBase(d * .93f, d, d * .19f) }
         }
         IllustratedStyle.SUBMARINE -> Box(Modifier.size(width, height)) {
             val porthole = ImageBitmap.imageResource(R.drawable.illustration_sub_porthole_tall)

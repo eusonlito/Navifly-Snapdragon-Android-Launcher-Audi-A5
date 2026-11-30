@@ -2,6 +2,7 @@ package com.lito.a5launcher.ui.home
 
 import androidx.compose.foundation.Canvas
 import com.lito.a5launcher.R
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.res.imageResource
 import androidx.compose.ui.graphics.ImageBitmap
@@ -224,10 +225,12 @@ internal fun IllustratedHomeLayout(
                     onDrawBehind { drawMapFrame(style, palette, outline, night) }
                 },
         )
-        Box(Modifier.offset(x = left.left, y = left.top).size(left.width, left.height).zIndex(1f)) {
+        val leftDial = Modifier.offset(x = left.left, y = left.top).size(left.width, left.height).zIndex(1f)
+        val rightDial = Modifier.offset(x = right.left, y = right.top).size(right.width, right.height).zIndex(1f)
+        Box(leftDial) {
             IllustratedSpeedInstrument(style, state, left.width)
         }
-        Box(Modifier.offset(x = right.left, y = right.top).size(right.width, right.height).zIndex(1f)) {
+        Box(rightDial) {
             IllustratedRpmInstrument(style, state, right.width, right.height)
         }
 
@@ -237,6 +240,7 @@ internal fun IllustratedHomeLayout(
                 overlap = groundInset,
                 modifier = Modifier.fillMaxSize().zIndex(1f).startupOutlineAlpha(state.startupProgress),
             )
+            MoonCharacters(state, leftDial, rightDial)
         }
 
         IllustratedTopBar(
@@ -513,6 +517,7 @@ private fun IllustratedBackdrop(
 /** Static foreground shared by the map and both dial rims. */
 @Composable
 private fun MoonTerrain(mapBottom: Dp, overlap: Dp, modifier: Modifier) {
+    val terrain = ImageBitmap.imageResource(R.drawable.illustration_moon_ground)
     val filter = illustratedArtworkFilter()
     Box(modifier.drawWithCache {
         val apex = (mapBottom - overlap).toPx()
@@ -528,13 +533,20 @@ private fun MoonTerrain(mapBottom: Dp, overlap: Dp, modifier: Modifier) {
             0f to Color(0xFFDAB6EE), .24f to Color(0xFFBD8DDB), 1f to Color(0xFF8254AE),
             startY = apex, endY = size.height,
         )
-        val shadow = Color(0xFF956AB9)
+        val half = size.width / 2f
+        val tile = Rect(0f, apex, half, size.height)
         onDrawBehind {
             drawPath(surface, soil, colorFilter = filter)
-            drawOval(shadow, Offset(size.width * .32f, apex + size.height * .05f),
-                Size(size.height * .085f, size.height * .014f), alpha = .5f, colorFilter = filter)
-            drawOval(shadow, Offset(size.width * .70f, apex + size.height * .063f),
-                Size(size.height * .05f, size.height * .01f), alpha = .4f, colorFilter = filter)
+            clipPath(surface) {
+                fun DrawScope.drawSoil() = inArt(terrain, tile) {
+                    // Compress the distant crater field into the visible band above the footer.
+                    drawArtSlice(terrain, 0, 158, terrain.width, 82, 0, 98, .62f, filter)
+                    drawArtSlice(terrain, 0, 240, terrain.width, terrain.height - 240,
+                        98, terrain.height - 98, .62f, filter)
+                }
+                drawSoil()
+                scale(-1f, 1f, pivot = Offset(half, 0f)) { drawSoil() }
+            }
         }
     })
 }
