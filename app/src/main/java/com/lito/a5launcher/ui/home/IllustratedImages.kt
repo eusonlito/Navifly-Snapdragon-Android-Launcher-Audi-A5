@@ -1,5 +1,10 @@
 package com.lito.a5launcher.ui.home
 
+import android.graphics.Paint
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.asAndroidColorFilter
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.ColorFilter
@@ -51,3 +56,12 @@ internal fun DrawScope.drawArtSlice(
     image, IntOffset(x, y), IntSize(width, height), IntOffset(x, destY), IntSize(width, destHeight),
     alpha = alpha, colorFilter = filter, filterQuality = FilterQuality.High,
 )
+
+private val meshPaint = Paint(Paint.FILTER_BITMAP_FLAG)
+
+internal fun DrawScope.drawArtMesh(image: ImageBitmap, columns: Int, rows: Int, vertices: FloatArray, filter: ColorFilter?) {
+    drawIntoCanvas {
+        meshPaint.colorFilter = filter?.asAndroidColorFilter()
+        it.nativeCanvas.drawBitmapMesh(image.asAndroidBitmap(), columns, rows, vertices, 0, null, 0, meshPaint)
+    }
+}

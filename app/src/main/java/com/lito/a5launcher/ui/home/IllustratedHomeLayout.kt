@@ -2,10 +2,8 @@ package com.lito.a5launcher.ui.home
 
 import androidx.compose.foundation.Canvas
 import com.lito.a5launcher.R
-import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.res.imageResource
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -148,6 +146,7 @@ internal fun IllustratedHomeLayout(
         val margin = h * .02f
         val topHeight = h * .11f
         val footerHeight = h * .16f
+        val groundBelowFooter = if (style == IllustratedStyle.MOON) h * .026f else 0.dp
         val middleTop = margin * 2f + topHeight
         val middleHeight = h - margin * 4f - topHeight - footerHeight
         val left = Footprint(margin, middleTop, middleHeight, middleHeight, middleHeight / 2f)
@@ -182,7 +181,7 @@ internal fun IllustratedHomeLayout(
         }
         val visibleStart = cutouts[0].right
         val visibleEnd = mapWidth - cutouts[1].left
-        val groundInset = if (style == IllustratedStyle.MOON) mapHeight * .085f else 0.dp
+        val groundInset = if (style == IllustratedStyle.MOON) mapHeight * .12f else 0.dp
         val mapShape = remember(corner, cutouts) { CutoutMapShape(corner, cutouts) }
         val viewport = remember(visibleStart, visibleEnd, groundInset, corner) {
             MapViewportSpec(obscuredLeft = visibleStart, obscuredRight = visibleEnd, obscuredBottom = groundInset, cornerRadius = corner)
@@ -240,6 +239,7 @@ internal fun IllustratedHomeLayout(
                 mapBottom = mapTop + mapHeight,
                 overlap = groundInset,
                 footerTop = h - margin - footerHeight,
+                footerBottom = h - margin - groundBelowFooter,
                 modifier = Modifier.fillMaxSize().zIndex(1f).startupOutlineAlpha(state.startupProgress),
             )
             MoonCharacters(state, leftDial, rightDial)
@@ -266,9 +266,9 @@ internal fun IllustratedHomeLayout(
             h,
             Modifier
                 .align(Alignment.BottomCenter)
-                .padding(start = margin, end = margin, bottom = margin)
+                .padding(start = margin, end = margin, bottom = margin + groundBelowFooter)
                 .fillMaxWidth()
-                .height(footerHeight)
+                .height(footerHeight - groundBelowFooter)
                 .startupContentAlpha(state)
                 .zIndex(2f),
         )
@@ -477,9 +477,7 @@ private fun IllustratedBackdrop(
     margin: Dp,
 ) {
     val palette = style.palette
-    val ground = if (style == IllustratedStyle.MOON) ImageBitmap.imageResource(R.drawable.illustration_moon_ground) else null
     val night = LocalIllustratedNight.current
-    val filter = illustratedArtworkFilter()
     Canvas(
         modifier.drawWithCache {
             val sky = Brush.verticalGradient(listOf(palette.skyTop, palette.skyBottom))
@@ -501,14 +499,6 @@ private fun IllustratedBackdrop(
                     }
                     IllustratedStyle.MOON -> {
                         drawStarField(seed = 3, count = 70, dot = palette.content, sparkle = palette.content, star = if (night) Color(0xFFB3A067) else Color(0xFFFFD43B))
-                        // Lunar ground resting on the bottom edge of the screen, partly seen through the
-                        // value bar. Each half of the screen holds one copy, the left one mirrored, so
-                        // they meet seamlessly in the middle and the planet hill sits at both edges.
-                        val half = size.width / 2f
-                        val lunar = checkNotNull(ground)
-                        val rightGround = Rect(half, size.height * .66f, size.width * 1.08f, size.height)
-                        drawArt(lunar, rightGround, filter = filter)
-                        scale(-1f, 1f, pivot = Offset(half, 0f)) { drawArt(lunar, rightGround, filter = filter) }
                     }
                 }
             }
@@ -518,51 +508,28 @@ private fun IllustratedBackdrop(
 
 /** Static foreground shared by the map and both dial rims. */
 @Composable
-private fun MoonTerrain(mapBottom: Dp, overlap: Dp, footerTop: Dp, modifier: Modifier) {
-    val crater = painterResource(R.drawable.illustration_moon_crater)
+private fun MoonTerrain(mapBottom: Dp, overlap: Dp, footerTop: Dp, footerBottom: Dp, modifier: Modifier) {
+    val landscape = ImageBitmap.imageResource(R.drawable.illustration_moon_ground)
     val filter = illustratedArtworkFilter()
     Box(modifier.drawWithCache {
         val apex = (mapBottom - overlap).toPx()
-        val edge = mapBottom.toPx() + size.height * .012f
-        val surface = Path().apply {
-            moveTo(0f, edge)
-            quadraticTo(size.width / 2f, 2f * apex - edge, size.width, edge)
-            lineTo(size.width, size.height)
-            lineTo(0f, size.height)
-            close()
-        }
-        val soil = Brush.verticalGradient(
-            0f to Color(0xFFDAB6EE), .24f to Color(0xFFBD8DDB), 1f to Color(0xFF8254AE),
-            startY = apex, endY = size.height,
-        )
-        val sprite = crater.intrinsicSize
-        val aspect = sprite.width / sprite.height
-        fun craterBounds(xFraction: Float, widthInHeights: Float, depth: Float): Rect {
-            val x = size.width * xFraction
-            val width = minOf(size.height * widthInHeights, size.width * .10f)
-            // The higher x-distance gives the lower horizon under either end of the rim.
-            val distance = (kotlin.math.abs(2f * x - size.width) + width) / size.width
+        val edge = mapBottom.toPx()
+        // The illustration has three horizontal bands: craters, open soil, then foreground stones.
+        // Anchor them to the live layout so the footer never covers the crater mouths.
+        val columns = 32
+        val vertices = FloatArray((columns + 1) * 4 * 2)
+        for (column in 0..columns) {
+            val x = column.toFloat() / columns
+            val distance = 2f * x - 1f
             val horizon = apex + (edge - apex) * distance * distance
-            val band = (footerTop.toPx() - horizon).coerceAtLeast(0f)
-            val h = minOf(width / aspect, band * .64f)
-            return Rect(Offset(x - h * aspect / 2f, horizon + (band - h) * depth), Size(h * aspect, h))
-        }
-        val craters = listOf(
-            craterBounds(.22f, .095f, .53f),
-            craterBounds(.36f, .22f, .58f),
-            craterBounds(.56f, .075f, .29f),
-            craterBounds(.72f, .16f, .62f),
-        )
-        onDrawBehind {
-            drawPath(surface, soil, colorFilter = filter)
-            for (bounds in craters) {
-                translate(bounds.left, bounds.top) {
-                    scale(bounds.width / sprite.width, pivot = Offset.Zero) {
-                        with(crater) { draw(sprite, colorFilter = filter) }
-                    }
-                }
+            val heights = floatArrayOf(horizon, footerTop.toPx(), footerBottom.toPx(), size.height)
+            for (row in heights.indices) {
+                val index = 2 * (row * (columns + 1) + column)
+                vertices[index] = size.width * x
+                vertices[index + 1] = heights[row]
             }
         }
+        onDrawBehind { drawArtMesh(landscape, columns, 3, vertices, filter) }
     })
 }
 

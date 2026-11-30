@@ -1,6 +1,5 @@
 package com.lito.a5launcher.ui.home
 
-import android.graphics.Paint
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
@@ -9,10 +8,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.asAndroidBitmap
-import androidx.compose.ui.graphics.asAndroidColorFilter
-import androidx.compose.ui.graphics.nativeCanvas
-import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
@@ -22,8 +17,6 @@ import androidx.compose.ui.graphics.drawscope.translate
 import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.sin
-
-private val meshPaint = Paint(Paint.FILTER_BITMAP_FLAG)
 
 private fun DrawScope.drawPearl(center: Offset, radius: Float) {
     drawCircle(Color(0xFFB894CB), radius, center)
@@ -111,13 +104,6 @@ private fun DrawScope.drawJellyfish(head: Offset, radius: Float, p: Float) {
     }
     drawArc(Color(0xFFEDADCB), 180f, 180f, true, head - Offset(width, radius), Size(2f * width, 2f * radius))
     drawCircle(Color(0xFFFFE4EA), radius * .16f, head - Offset(width * .36f, radius * .46f))
-}
-
-private fun DrawScope.drawArtMesh(image: ImageBitmap, columns: Int, rows: Int, vertices: FloatArray, filter: ColorFilter?) {
-    drawIntoCanvas {
-        meshPaint.colorFilter = filter?.asAndroidColorFilter()
-        it.nativeCanvas.drawBitmapMesh(image.asAndroidBitmap(), columns, rows, vertices, 0, null, 0, meshPaint)
-    }
 }
 
 // Glass panes of the 520 × 251 seabase artwork. Keep the ribs and brass rim in front.
