@@ -2,7 +2,6 @@ package com.lito.a5launcher.ui.home
 
 import androidx.compose.foundation.Canvas
 import com.lito.a5launcher.R
-import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.res.imageResource
 import androidx.compose.ui.graphics.ImageBitmap
@@ -233,7 +232,11 @@ internal fun IllustratedHomeLayout(
         }
 
         if (style == IllustratedStyle.MOON) {
-            MoonTerrain(Modifier.fillMaxSize().zIndex(1f).startupOutlineAlpha(state.startupProgress))
+            MoonTerrain(
+                mapBottom = mapTop + mapHeight,
+                overlap = groundInset,
+                modifier = Modifier.fillMaxSize().zIndex(1f).startupOutlineAlpha(state.startupProgress),
+            )
         }
 
         IllustratedTopBar(
@@ -497,7 +500,7 @@ private fun IllustratedBackdrop(
                         // they meet seamlessly in the middle and the planet hill sits at both edges.
                         val half = size.width / 2f
                         val lunar = checkNotNull(ground)
-                        val rightGround = size.moonGroundHalf()
+                        val rightGround = Rect(half, size.height * .66f, size.width * 1.08f, size.height)
                         drawArt(lunar, rightGround, filter = filter)
                         scale(-1f, 1f, pivot = Offset(half, 0f)) { drawArt(lunar, rightGround, filter = filter) }
                     }
@@ -507,38 +510,33 @@ private fun IllustratedBackdrop(
     ) { }
 }
 
-// Extend each half past the screen edge to place a shallow slope at the foot of each dial.
-private fun Size.moonGroundHalf() = Rect(width * .5f, height * .61f, width * 1.08f, height)
-
-/** The purple ridge crosses the dials; the orange planet in the same sprite stays behind them. */
+/** Static foreground shared by the map and both dial rims. */
 @Composable
-private fun MoonTerrain(modifier: Modifier) {
-    val image = ImageBitmap.imageResource(R.drawable.illustration_moon_ground)
+private fun MoonTerrain(mapBottom: Dp, overlap: Dp, modifier: Modifier) {
     val filter = illustratedArtworkFilter()
-    // Source pixels of the shared 900 × 279 artwork. Only the section touching the planet
-    // needs a cut; the rest of the ridge already has its original transparent edge.
-    val terrain = remember {
-        Path().apply {
-            moveTo(0f, 0f)
-            lineTo(545f, 0f)
-            lineTo(545f, 107f)
-            cubicTo(601f, 115f, 636f, 157f, 685f, 153f)
-            cubicTo(733f, 154f, 759f, 116f, 815f, 118f)
-            cubicTo(849f, 117f, 874f, 133f, 900f, 141f)
-            lineTo(900f, 279f)
-            lineTo(0f, 279f)
+    Box(modifier.drawWithCache {
+        val apex = (mapBottom - overlap).toPx()
+        val edge = mapBottom.toPx() + size.height * .012f
+        val surface = Path().apply {
+            moveTo(0f, edge)
+            quadraticTo(size.width / 2f, 2f * apex - edge, size.width, edge)
+            lineTo(size.width, size.height)
+            lineTo(0f, size.height)
             close()
         }
-    }
-    Canvas(modifier) {
-        val half = size.width / 2f
-        val rect = size.moonGroundHalf()
-        fun DrawScope.drawHalf() = inArt(image, rect) {
-            clipPath(terrain) { drawImage(image, colorFilter = filter) }
+        val soil = Brush.verticalGradient(
+            0f to Color(0xFFDAB6EE), .24f to Color(0xFFBD8DDB), 1f to Color(0xFF8254AE),
+            startY = apex, endY = size.height,
+        )
+        val shadow = Color(0xFF956AB9)
+        onDrawBehind {
+            drawPath(surface, soil, colorFilter = filter)
+            drawOval(shadow, Offset(size.width * .32f, apex + size.height * .05f),
+                Size(size.height * .085f, size.height * .014f), alpha = .5f, colorFilter = filter)
+            drawOval(shadow, Offset(size.width * .70f, apex + size.height * .063f),
+                Size(size.height * .05f, size.height * .01f), alpha = .4f, colorFilter = filter)
         }
-        drawHalf()
-        scale(-1f, 1f, pivot = Offset(half, 0f)) { drawHalf() }
-    }
+    })
 }
 
 @Composable
