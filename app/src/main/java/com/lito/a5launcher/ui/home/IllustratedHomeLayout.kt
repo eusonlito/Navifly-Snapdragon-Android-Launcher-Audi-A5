@@ -47,6 +47,8 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
@@ -57,6 +59,7 @@ import com.lito.a5launcher.ui.components.MapViewportSpec
 import com.lito.a5launcher.ui.components.fuelFraction
 import com.lito.a5launcher.ui.components.fuelSegmentTone
 import com.lito.a5launcher.ui.components.fuelSegments
+import kotlin.math.roundToInt
 
 /** The porthole themes share one layout and differ in their art. */
 internal enum class IllustratedStyle(private val theme: HomeTheme) {
@@ -511,26 +514,25 @@ private fun IllustratedBackdrop(
 private fun MoonTerrain(mapBottom: Dp, overlap: Dp, footerTop: Dp, footerBottom: Dp, modifier: Modifier) {
     val landscape = ImageBitmap.imageResource(R.drawable.illustration_moon_ground)
     val filter = illustratedArtworkFilter()
-    Box(modifier.drawWithCache {
-        val apex = (mapBottom - overlap).toPx()
-        val edge = mapBottom.toPx()
-        // The illustration has three horizontal bands: craters, open soil, then foreground stones.
-        // Anchor them to the live layout so the footer never covers the crater mouths.
-        val columns = 32
-        val vertices = FloatArray((columns + 1) * 4 * 2)
-        for (column in 0..columns) {
-            val x = column.toFloat() / columns
-            val distance = 2f * x - 1f
-            val horizon = apex + (edge - apex) * distance * distance
-            val heights = floatArrayOf(horizon, footerTop.toPx(), footerBottom.toPx(), size.height)
-            for (row in heights.indices) {
-                val index = 2 * (row * (columns + 1) + column)
-                vertices[index] = size.width * x
-                vertices[index + 1] = heights[row]
-            }
+    Canvas(modifier) {
+        val width = size.width.roundToInt()
+        val footerStart = footerTop.roundToPx()
+        val footerEnd = footerBottom.roundToPx()
+        // Source rows 610–637 are clear soil between the craters and the foreground rocks.
+        // Match that strip to the footer and let the artwork's alpha define the skyline.
+        val upperSoil = 610
+        val lowerSoil = 637
+        val highestRim = 498
+        val horizon = (mapBottom - overlap).toPx()
+        val upperHeight = ((footerStart - horizon) * upperSoil / (upperSoil - highestRim)).roundToInt()
+        fun band(from: Int, to: Int, top: Int, bottom: Int) {
+            drawImage(landscape, IntOffset(0, from), IntSize(landscape.width, to - from),
+                IntOffset(0, top), IntSize(width, bottom - top), colorFilter = filter)
         }
-        onDrawBehind { drawArtMesh(landscape, columns, 3, vertices, filter) }
-    })
+        band(0, upperSoil, footerStart - upperHeight, footerStart)
+        band(upperSoil, lowerSoil, footerStart, footerEnd)
+        band(lowerSoil, landscape.height, footerEnd, size.height.roundToInt())
+    }
 }
 
 @Composable
