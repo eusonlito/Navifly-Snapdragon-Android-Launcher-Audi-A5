@@ -121,9 +121,11 @@ Para ofrecer un comportamiento comparable al de otros mapas:
 
 ### 3.3 Orientación
 
-> La cámara sigue el último rumbo GPS válido desde 2,5 m/s. Gira de forma
-> continua por el camino angular más corto, repartiendo cada cambio de rumbo
-> en el intervalo entre dos posiciones GPS, y conserva el rumbo a baja velocidad. Lo
+> La cámara sigue el último rumbo GPS válido desde 2,5 m/s, después de separar
+> los cambios de rumbo reales del ruido del receptor: en recta permanece quieta
+> y en curva gira de forma continua por el camino angular más corto,
+> repartiendo cada cambio en el intervalo entre dos posiciones GPS. A baja
+> velocidad conserva el rumbo. Lo
 > relativo a sensores de orientación y al ajuste `Norte arriba` es objetivo no
 > implementado.
 

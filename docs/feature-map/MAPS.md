@@ -104,6 +104,7 @@ La interacción es mínima para evitar distracciones:
 * A partir de 9 km/h, la cámara gira hacia el último rumbo GPS válido por el
   camino angular más corto, en un giro continuo que dura lo mismo que el
   intervalo entre posiciones GPS. Por debajo de esa velocidad conserva el rumbo.
+* El ruido del rumbo GPS no mueve la cámara: en recta el mapa permanece quieto.
 * Un gesto de pellizco permite zoom fraccionario continuo entre 0 y 18. El
   valor se persiste por estilo y se restaura entre sesiones.
 * MapLibre mantiene tiles vectoriales en memoria durante cambios de cámara y zoom, sin
@@ -223,10 +224,30 @@ evita el salto lateral que una predicción recta producía al
 entrar en una curva, manteniendo acotada la predicción cuando deja de llegar
 señal GPS.
 
-El giro de la cámara es independiente de esa corrección. El GPS entrega un
-rumbo por posición, normalmente una por segundo; girar directamente a cada
-rumbo muestra una curva como una serie de giros cortos con pausas entre ellos.
-En su lugar:
+El giro de la cámara es independiente de esa corrección y empieza por limpiar
+el rumbo. El receptor lo entrega con un error de varios grados en cada
+posición, mayor cuanto más despacio va el coche: en los trayectos grabados,
+unos 1,5° a 45 km/h y 3° a 25 km/h, con posiciones sueltas a más de 8°. Una
+cámara que sigue cada rumbo se balancea sin parar aunque la carretera sea
+recta. `MapCourseFilter` lo evita con dos valores:
+
+* Una estimación que promedia los rumbos. Cada posición pesa poco mientras
+  coincide con ella y pesa por completo cuando se aparta demasiado para ser
+  ruido, de modo que un giro real se sigue en la misma posición que lo anuncia.
+* El rumbo estable, que es el que muestra la cámara. No se mueve mientras la
+  estimación permanece dentro de una banda a su alrededor. Cuando sale de ella,
+  la sigue mientras avance en el mismo sentido y se detiene en la primera
+  posición que tira hacia atrás.
+
+El margen de error se calcula con la velocidad (20° divididos entre los metros
+por segundo, entre 1° y 4°) y la banda mide dos veces y media ese margen. La
+cámara no retrocede nunca por ruido. A cambio, tras una curva puede quedar
+desviada del rumbo real hasta el ancho de la banda, y una curva muy suave se
+sigue en tramos en lugar de grado a grado.
+
+Después, el GPS entrega un rumbo por posición, normalmente una por segundo;
+girar directamente a cada rumbo muestra una curva como una serie de giros
+cortos con pausas entre ellos. En su lugar:
 
 * Al llegar una posición, la cámara barre a ritmo constante desde el rumbo que
   se ve en pantalla hasta el nuevo, durante el mismo tiempo que separa las dos
@@ -240,5 +261,8 @@ En su lugar:
 * Tras una pausa de más de un segundo sin dibujar, el rumbo salta al valor
   vigente en lugar de reproducir el giro pendiente.
 
-Sobre los trayectos grabados en el coche, la cámara pasa de estar parada el
-94 % del tiempo en curva (transición de 150 ms por posición) a menos del 1 %.
+Sobre los trayectos grabados en el coche, en recta la cámara gira entre el 3 %
+y el 5 % del tiempo y no cambia de sentido ninguna vez; siguiendo cada rumbo
+giraba el 81 % del tiempo con 42 cambios de sentido por minuto. En curva está
+parada entre el 7 % y el 14 % del tiempo, frente al 94 % de la transición de
+150 ms por posición.

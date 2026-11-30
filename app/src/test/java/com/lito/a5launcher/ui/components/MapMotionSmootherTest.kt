@@ -57,6 +57,19 @@ class MapMotionSmootherTest {
     }
 
     @Test
+    fun `GPS noise on a straight road leaves the camera still`() {
+        val start = MapMotionSample(43.0, -8.0, 90f, 12f, 1_000L)
+        // Courses a couple of degrees either side of the road, one per second.
+        val noise = listOf(1.4f, -1.1f, 2f, -.6f, .9f, -2.2f, 1.7f, -1.3f, .4f, -1.8f)
+        val fixes = noise.mapIndexed { index, error ->
+            start.copy(bearing = 90f + error, elapsedRealtimeMs = 2_000L + index * 1_000L)
+        }
+        val frames = drive(start, until = 12_500L, *fixes.toTypedArray())
+
+        frames.forEach { (_, heading) -> assertEquals(90f, heading, .001f) }
+    }
+
+    @Test
     fun `turn eases in and out without overshooting`() {
         val start = MapMotionSample(43.0, -8.0, 0f, 10f, 1_000L)
         val frames = drive(start, until = 4_000L, start.copy(bearing = 40f, elapsedRealtimeMs = 2_000L))

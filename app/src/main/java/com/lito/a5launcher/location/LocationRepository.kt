@@ -63,6 +63,9 @@ internal sealed interface LocationDecision {
     data class Rejected(val reason: LocationRejection) : LocationDecision
 }
 
+/** Slowest speed at which the GPS course is taken as the direction of travel. */
+internal const val MIN_COURSE_SPEED_MPS = 2.5f
+
 internal class LocationValidator(private val initialBearing: Float = 0f) {
     private var lastAcceptedSample: LocationSample? = null
     private var lastGpsFixElapsedMillis = 0L
@@ -103,7 +106,7 @@ internal class LocationValidator(private val initialBearing: Float = 0f) {
             sample.provider == LocationProvider.GPS &&
             sample.bearing != null &&
             sample.bearing.isFinite() &&
-            sample.speedMps >= 2.5f
+            sample.speedMps >= MIN_COURSE_SPEED_MPS
         ) {
             travelBearing = normalizeDegrees(sample.bearing)
         }

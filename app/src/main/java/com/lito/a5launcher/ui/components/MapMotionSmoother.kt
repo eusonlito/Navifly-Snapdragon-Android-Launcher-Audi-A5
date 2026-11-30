@@ -27,14 +27,15 @@ internal data class MapMotionSample(
  * a short bounded horizon; a missing GPS signal can therefore never create
  * indefinite dead reckoning.
  *
- * The heading is handled apart from the position. GPS courses arrive once per
- * fix, so turning straight to each one shows a curve as a series of short
- * rotations. Instead the camera sweeps from the heading on screen to the new
- * course during one whole fix interval, which keeps a steady turn at a steady
- * rate, and a critically damped follower rounds every change of rate and eases
- * into the final course without ever passing it. Nothing is extrapolated:
- * predicting the turn from consecutive courses amplifies GPS noise and
- * overshoots when the curve ends.
+ * The heading is handled apart from the position. [MapCourseFilter] first
+ * removes the noise of the GPS course, so the camera holds still on a straight
+ * road. Courses arrive once per fix, so turning straight to each one shows a
+ * curve as a series of short rotations. Instead the camera sweeps from the
+ * heading on screen to the new course during one whole fix interval, which
+ * keeps a steady turn at a steady rate, and a critically damped follower
+ * rounds every change of rate and eases into the final course without ever
+ * passing it. Nothing is extrapolated: predicting the turn from consecutive
+ * courses amplifies GPS noise and overshoots when the curve ends.
  */
 internal class MapMotionSmoother(
     private val interpolationDelayMs: Long = 250L,
@@ -47,6 +48,7 @@ internal class MapMotionSmoother(
     private var lastRendered: MapMotionSample? = null
     private var lastRenderedAtMs: Long = 0L
     private var correction: MotionCorrection? = null
+    private val courseFilter = MapCourseFilter()
 
     // Heading in unwrapped degrees, so sweeps across north stay continuous.
     private var sweepFrom = 0f
@@ -70,13 +72,16 @@ internal class MapMotionSmoother(
             correction = null
             lastRendered = null
             headingKnown = false
+            courseFilter.reset()
+            courseFilter.accept(sample.bearing, sample.speedMps)
             return
         }
         previous = current
         latest = sample
+        val course = courseFilter.accept(sample.bearing, sample.speedMps)
         val renderedBeforeFix = lastRendered ?: return
         startSweep(
-            toBearing = sample.bearing,
+            toBearing = course,
             fixIntervalMs = sample.elapsedRealtimeMs - current.elapsedRealtimeMs,
         )
         val correctionStartMs = lastRenderedAtMs
@@ -113,7 +118,10 @@ internal class MapMotionSmoother(
                 speedMps = raw.speedMps + activeCorrection.speedOffset * remaining.toFloat(),
             )
         }
-        val bearing = headingAt(nowElapsedRealtimeMs, fallbackBearing = raw.bearing)
+        val bearing = headingAt(
+            nowElapsedRealtimeMs,
+            fallbackBearing = courseFilter.course ?: raw.bearing,
+        )
         val rendered = if (bearing == position.bearing) position else position.copy(bearing = bearing)
         lastRendered = rendered
         lastRenderedAtMs = nowElapsedRealtimeMs
