@@ -17,7 +17,10 @@ OUTSIDE_TENTHS=245
 SETTLE_SECONDS=12
 KEEP_EMULATOR=false
 OFFLINE=false
-AVD=""
+# The only emulator this project may use. No other emulator or device is ever
+# selected, started or sent a command.
+PROJECT_AVD="A5_Local_AI_Probe"
+AVD="$PROJECT_AVD"
 THEME="CLASSIC"
 COLOR_MODE="LIGHT"
 
@@ -39,7 +42,7 @@ Opciones:
   --odometer ENTERO   Odómetro en km (220024)
   --outside DECIMAS   Temperatura exterior en décimas °C (245 = 24,5 °C)
   --settle SEGUNDOS   Espera antes de capturar (12)
-  --avd NOMBRE        AVD concreto; por defecto usa el único disponible
+  --avd NOMBRE        Sólo admite el AVD del proyecto, A5_Local_AI_Probe
   --theme NOMBRE      Tema de la home: CLASSIC, HORIZON, FACETS, TELEMETRY, SUBMARINE, MOON, GALAXY, ADVENTURE o BLUE_LIGHT (CLASSIC)
   --color-mode MODO   Modo de color del mapa: LIGHT, DARK o AUTOMATIC (LIGHT)
   --offline           Captura explícita sin red para validar caché y avisos
@@ -70,6 +73,10 @@ while (($#)); do
     esac
 done
 
+[[ $AVD == "$PROJECT_AVD" ]] || {
+    echo "Este proyecto sólo usa el AVD $PROJECT_AVD; no se admite $AVD" >&2
+    exit 2
+}
 for value in "$SPEED" "$RPM" "$FUEL" "$ODOMETER" "$OUTSIDE_TENTHS" "$SETTLE_SECONDS"; do
     [[ $value =~ ^-?[0-9]+$ ]] || { echo "Valor entero no válido: $value" >&2; exit 2; }
 done
@@ -116,11 +123,19 @@ cleanup() {
     exit "$status"
 }
 
-# Every adb command names an emulator by its serial. Without a serial adb picks
-# whatever device is online, which may be a phone, a head unit or any other
-# real device attached to this computer, and would resize its display.
+# Every adb command names the project emulator by its serial. Without a serial
+# adb picks whatever device is online, which may be a real device attached to
+# this computer or the emulator of another project, and would resize its display.
 emulator_serial() {
-    "$ADB" devices | awk '$1 ~ /^emulator-[0-9]+$/ && $2 == "device" { print $1; exit }'
+    local serial name
+    while read -r serial; do
+        name=$("$ADB" -s "$serial" shell getprop ro.boot.qemu.avd_name 2>/dev/null | tr -d '\r')
+        if [[ $name == "$PROJECT_AVD" ]]; then
+            printf '%s\n' "$serial"
+            return 0
+        fi
+    done < <("$ADB" devices | awk '$1 ~ /^emulator-[0-9]+$/ && $2 == "device" { print $1 }')
+    return 1
 }
 trap cleanup EXIT INT TERM
 
@@ -170,16 +185,8 @@ PY
     "$FIXTURE" \
     "$TEMP_DIR/capture.apk"
 
-SERIAL=$(emulator_serial)
+SERIAL=$(emulator_serial) || SERIAL=""
 if [[ -z $SERIAL ]]; then
-    if [[ -z $AVD ]]; then
-        mapfile -t avds < <("$EMULATOR" -list-avds)
-        ((${#avds[@]} == 1)) || {
-            echo "Indica --avd; se encontraron ${#avds[@]} dispositivos virtuales" >&2
-            exit 1
-        }
-        AVD=${avds[0]}
-    fi
     "$EMULATOR" -avd "$AVD" -skin 2400x896 -no-snapshot -no-window \
         -gpu swiftshader_indirect -no-audio >"$TEMP_DIR/emulator.log" 2>&1 &
     EMULATOR_PID=$!
@@ -200,6 +207,10 @@ if [[ -z $SERIAL ]]; then
     done
 fi
 
+[[ $SERIAL =~ ^emulator-[0-9]+$ ]] || {
+    echo "No hay ningún emulador $PROJECT_AVD al que dirigir los comandos" >&2
+    exit 1
+}
 "$ADB" -s "$SERIAL" shell wm size 2400x896 >/dev/null
 "$ADB" -s "$SERIAL" shell wm density 320 >/dev/null
 

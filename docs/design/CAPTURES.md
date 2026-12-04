@@ -60,9 +60,12 @@ Después:
   --output screenshots/mi-captura-2400x896.png
 ```
 
-El script arranca un emulador headless si no existe uno, espera la carga del
-mapa, realiza la captura, comprueba sus dimensiones y detiene únicamente el
-emulador que él mismo haya iniciado.
+El script usa únicamente el emulador del proyecto, `A5_Local_AI_Probe`. Si no
+está en marcha lo arranca en modo headless, espera la carga del mapa, realiza la
+captura, comprueba sus dimensiones y detiene únicamente el emulador que él
+mismo haya iniciado. Cada orden `adb` va dirigida a ese emulador por su número
+de serie: ningún otro emulador ni dispositivo conectado al equipo recibe
+órdenes, aunque sea el único en línea.
 
 Por defecto también desactiva el modo avión, habilita Wi-Fi y espera a que
 Android confirme una red `VALIDATED`. Si no la consigue, falla en lugar de
