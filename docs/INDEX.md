@@ -30,7 +30,7 @@ agrupan por dominio y describen lo que contiene la última versión.
 | [Especificación](feature-map/MAP.md) | Comportamiento y criterios de aceptación | Vigente |
 | [Implementación](feature-map/MAPS.md) | Implementación vigente, diagnóstico y validación | Vigente |
 
-La implementación activa es MapLibre Native 13.7.1 con OpenFreeMap.
+La implementación activa es MapLibre Native 13.8.0 con OpenFreeMap.
 
 ### Puntos de Interés
 

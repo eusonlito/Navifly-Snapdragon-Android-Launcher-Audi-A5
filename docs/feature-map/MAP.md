@@ -20,7 +20,7 @@ el 26 de julio de 2026 después de la prueba real: mostraba costuras entre
 bitmaps, podía desplazar la cámara al rotar y declaraba el mapa cargado con una
 cobertura incompleta.
 
-La implementación activa utiliza MapLibre Native 13.7.1 (`org.maplibre.gl:android-sdk`) dentro de
+La implementación activa utiliza MapLibre Native 13.8.0 (`org.maplibre.gl:android-sdk`) dentro de
 `AndroidView`, con estilos y teselas vectoriales de OpenFreeMap. El marcador y
 el resto del cockpit continúan siendo Compose. El renderer se crea 250 ms
 después de los primeros frames, configura la caché antes del estilo y dispone

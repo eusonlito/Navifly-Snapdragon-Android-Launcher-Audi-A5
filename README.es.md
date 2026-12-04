@@ -365,8 +365,8 @@ aplicaciones del firmware para forzar el arranque.
 Requisitos para desarrolladores:
 
 - JDK 21 o superior (CI usa Temurin 21; las compilaciones locales también están verificadas con JDK 25);
-- Android SDK Platform 37;
-- Android SDK Build Tools compatible con Android Gradle Plugin 9.5.1;
+- Android SDK Platform 37.2;
+- Android SDK Build Tools compatible con Android Gradle Plugin 9.5.3;
 - sistema de compilación de 64 bits.
 
 El wrapper de Gradle está incluido:

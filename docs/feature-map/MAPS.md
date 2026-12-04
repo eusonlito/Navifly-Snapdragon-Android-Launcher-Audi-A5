@@ -7,7 +7,7 @@
 
 El mapa en vivo entre las esferas de velocidad y RPM utiliza:
 
-* **Renderizador:** MapLibre Native 13.7.1 alojado en un `AndroidView`, con
+* **Renderizador:** MapLibre Native 13.8.0 alojado en un `AndroidView`, con
   renderizado GPU de geometría vectorial mediante `TextureView`.
 * **Cartografía:** datos de OpenStreetMap mediante OpenFreeMap/OpenMapTiles.
 * **Estilo:** estilo claro seleccionable entre Positron, Liberty y Bright; el

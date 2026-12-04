@@ -359,8 +359,8 @@ applications to force startup.
 Developer requirements:
 
 - JDK 21 or newer (CI uses Temurin 21; local builds are also verified with JDK 25);
-- Android SDK Platform 37;
-- Android SDK Build Tools compatible with Android Gradle Plugin 9.5.1;
+- Android SDK Platform 37.2;
+- Android SDK Build Tools compatible with Android Gradle Plugin 9.5.3;
 - a 64-bit build system.
 
 The Gradle wrapper is included:

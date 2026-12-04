@@ -1,26 +1,27 @@
 # Estado de dependencias
 
-Auditoría actualizada el 21 de noviembre de 2026. Sólo se seleccionan versiones
+Auditoría actualizada el 4 de diciembre de 2026. Sólo se seleccionan versiones
 estables publicadas en los repositorios oficiales.
 
 ## Versiones activas
 
 | Componente | Versión | Estado |
 |---|---:|---|
-| Android Gradle Plugin | 9.5.1 | Disponible 9.5.2 |
-| Gradle Wrapper | 9.9.1 | Disponible 9.9.2 |
-| Kotlin integrado / Compose Compiler | 2.4.21 | Versiones coordinadas mediante el plugin Compose |
-| Compose BOM | 2026.09.00 | Disponible 2026.11.01, con Compose UI 1.13.0 y Material 3 1.5.0 |
+| Android Gradle Plugin | 9.5.3 | Actualizado |
+| Gradle Wrapper | 9.9.3 | Actualizado |
+| Kotlin integrado / Compose Compiler | 2.5.0 | Actualizado; versiones coordinadas mediante el plugin Compose |
+| Compose BOM | 2026.12.00 | Actualizado; Compose UI 1.13.1, que exige compilar con el SDK 37.1 o posterior |
+| Android SDK Platform (`compileSdk`) | 37.2 | Actualizado; `targetSdk` permanece en 37 |
 | AndroidX Core | 1.19.1 | Actualizado |
 | AndroidX Activity | 1.13.0 | Actualizado |
-| AndroidX Lifecycle | 2.11.0 | Disponible 2.11.1 para runtime-ktx y runtime-compose |
+| AndroidX Lifecycle | 2.11.1 | Actualizado |
 | Core Splashscreen | 1.2.0 | Actualizado |
-| MapLibre Native | 13.7.1 | Última versión de la línea 13.x; el informe sólo señala `2026.11.2-globe`, una variante con proyección de globo y esquema de versión distinto, que no se adopta. Pendiente de validación en el Navifly |
+| MapLibre Native | 13.8.0 | Última versión de la línea 13.x; el informe sólo señala `2026.11.2-globe`, una variante con proyección de globo y esquema de versión distinto, que no se adopta. Pendiente de validación en el Navifly |
 | OkHttp | 5.5.1 | Actualizado |
 | JUnit | 4.13.2 | Última versión estable de JUnit 4 |
 | org.json (pruebas) | 20260814 | Actualizado; no se empaqueta en el APK |
 | Plugin de informe de actualizaciones | 0.67.0 | Actualizado |
-| grpcio (emulador) | 1.85.3 | Actualizado; no se empaqueta en el APK |
+| grpcio (emulador) | 1.86.0 | Actualizado; no se empaqueta en el APK |
 | Acciones de GitHub Actions | checkout 7.0.1 · setup-java 6.3.0 · setup-android 4.0.4 · gradle/actions 6.4.1 · cache 6.1.0 | Actualizadas y fijadas por commit |
 
 MapLibre utiliza los estilos vectoriales Positron, Liberty y Bright de
@@ -30,12 +31,15 @@ OpenFreeMap. osmdroid se ha retirado del APK; el directorio de su antigua caché
 ## Compatibilidad Android
 
 El proyecto usa Kotlin integrado en AGP 9.5, sin aplicar
-`org.jetbrains.kotlin.android`. El plugin Compose (2.4.21) mantiene alineados el
+`org.jetbrains.kotlin.android`. El plugin Compose (2.5.0) mantiene alineados el
 compilador y sus plugins. La máquina de desarrollo usa JDK 25 y GitHub Actions
 JDK 21; ambos compilan con Java 17 como nivel de bytecode para Android, lo que no
 añade una JVM al APK ni exige ninguna versión de Java en el coche.
 
-Se compila y se declara `targetSdk 37` para mantener el contrato Android actual;
+Se declara `targetSdk 37` para mantener el contrato Android actual y se compila
+con el SDK 37.2, porque Compose UI 1.13 declara `minCompileSdk=37` y
+`minCompileMinorSdk=1`. Compilar con una versión menor posterior permite usar sus
+API sin cambiar el comportamiento en ejecución;
 `minSdk 34` refleja que esta aplicación está diseñada exclusivamente para el
 Navifly de referencia con Android 14.
 
@@ -44,11 +48,11 @@ las notas de versión de [AGP](https://developer.android.com/build/releases/abou
 y la [guía de Kotlin](https://kotlinlang.org/docs/gradle-configure-project.html);
 la combinación seleccionada se valida localmente con las pruebas y la compilación.
 
-El informe del 21 de noviembre resolvió todas las dependencias. Las actualizaciones
-de Lint y UTP que aparecen en el informe acompañan a AGP. Para adoptar el nuevo
-BOM habría que instalar el SDK 37.1 en desarrollo y en CI y usarlo como
-`compileSdk`. El AAR de Compose UI 1.13.0 declara `minCompileSdk=37` y
-`minCompileMinorSdk=1`. El proyecto compila actualmente con 37.0.
+El informe del 4 de diciembre resolvió todas las dependencias y, una vez
+aplicadas las actualizaciones, sólo señala la variante `globe` de MapLibre. Las
+versiones de Lint y UTP acompañan a AGP. Kotlin 2.5.0 comprueba los valores de
+retorno sin usar y emite 12 advertencias sobre llamadas a `runCatching` y `fold`
+cuyo resultado se descarta deliberadamente; no afectan a la compilación.
 
 No se usan versiones dinámicas ni snapshots. La compilación y la prueba en el
 emulador validan el conjunto del software; MapLibre debe validarse además
@@ -98,7 +102,7 @@ procesadas. La configuración de empaquetado evita intentar aplicarles `strip`
 por segunda vez, sin conservar símbolos adicionales ni aumentar el APK.
 
 Lint forma parte de `scripts/compile.sh` y debe finalizar sin errores (el último informe
-local registra 0 errores y 20 advertencias). Sólo se
+local registra 0 errores y 18 advertencias). Sólo se
 excluyen dos reglas deliberadas: compatibilidad ChromeOS/x86, que no corresponde
 al APK específico del coche, y la recomendación Timber originada por una
 dependencia transitiva de MapLibre; el diagnóstico del launcher usa Logcat.
