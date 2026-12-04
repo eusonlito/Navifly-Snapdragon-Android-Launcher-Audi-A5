@@ -100,14 +100,27 @@ done
 
 TEMP_DIR=$(mktemp -d)
 STARTED_EMULATOR=false
+EMULATOR_PID=""
 SERIAL=""
 cleanup() {
     local status=$?
     rm -rf "$TEMP_DIR"
-    if [[ $STARTED_EMULATOR == true && $KEEP_EMULATOR == false && -n $SERIAL ]]; then
-        "$ADB" -s "$SERIAL" emu kill >/dev/null 2>&1 || true
+    if [[ $STARTED_EMULATOR == true ]]; then
+        if [[ -z $SERIAL ]]; then
+            # It never came up, so there is nothing to keep.
+            kill "$EMULATOR_PID" 2>/dev/null || true
+        elif [[ $KEEP_EMULATOR == false ]]; then
+            "$ADB" -s "$SERIAL" emu kill >/dev/null 2>&1 || true
+        fi
     fi
     exit "$status"
+}
+
+# Every adb command names an emulator by its serial. Without a serial adb picks
+# whatever device is online, which may be a phone, a head unit or any other
+# real device attached to this computer, and would resize its display.
+emulator_serial() {
+    "$ADB" devices | awk '$1 ~ /^emulator-[0-9]+$/ && $2 == "device" { print $1; exit }'
 }
 trap cleanup EXIT INT TERM
 
@@ -157,7 +170,7 @@ PY
     "$FIXTURE" \
     "$TEMP_DIR/capture.apk"
 
-SERIAL=$("$ADB" devices | awk '$1 ~ /^emulator-/ && $2 == "device" { print $1; exit }')
+SERIAL=$(emulator_serial)
 if [[ -z $SERIAL ]]; then
     if [[ -z $AVD ]]; then
         mapfile -t avds < <("$EMULATOR" -list-avds)
@@ -169,12 +182,22 @@ if [[ -z $SERIAL ]]; then
     fi
     "$EMULATOR" -avd "$AVD" -skin 2400x896 -no-snapshot -no-window \
         -gpu swiftshader_indirect -no-audio >"$TEMP_DIR/emulator.log" 2>&1 &
+    EMULATOR_PID=$!
     STARTED_EMULATOR=true
-    "$ADB" wait-for-device
-    while [[ $("$ADB" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r') != 1 ]]; do
+    deadline=$((SECONDS + 300))
+    until SERIAL=$(emulator_serial) && [[ -n $SERIAL ]] &&
+        [[ $("$ADB" -s "$SERIAL" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r') == 1 ]]; do
+        SERIAL=""
+        if ! kill -0 "$EMULATOR_PID" 2>/dev/null; then
+            echo "El emulador terminó antes de arrancar" >&2
+            exit 1
+        fi
+        if ((SECONDS >= deadline)); then
+            echo "El emulador no terminó de arrancar en cinco minutos" >&2
+            exit 1
+        fi
         sleep 2
     done
-    SERIAL=$("$ADB" devices | awk '$1 ~ /^emulator-/ && $2 == "device" { print $1; exit }')
 fi
 
 "$ADB" -s "$SERIAL" shell wm size 2400x896 >/dev/null
