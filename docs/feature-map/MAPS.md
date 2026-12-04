@@ -124,11 +124,12 @@ La interacción es mínima para evitar distracciones:
   ambiental. Esto permite reconstruir el mapa visto sin depender de que el
   proceso anterior siga vivo.
 * Cada posición válida se persiste localmente. Si se pierde el GPS, se conserva
-  la última posición y aparece `SIN SEÑAL GPS`.
-* Si Android no valida una conexión a Internet aparece `SIN CONEXIÓN`; los
-  mosaicos presentes en caché siguen disponibles.
-* Los avisos pueden aparecer simultáneamente y se actualizan sin reiniciar el
-  mapa.
+  la última posición y aparece el icono de ubicación tachado.
+* Si Android no valida una conexión a Internet aparece el icono de señal
+  tachado; los mosaicos presentes en caché siguen disponibles.
+* Los avisos son iconos sin texto, pueden aparecer simultáneamente y se
+  actualizan sin reiniciar el mapa. Su descripción accesible conserva el
+  mensaje.
 * Los ajustes del launcher incluyen la sección Mapa, con cuatro tarjetas:
   apariencia (color, estilo y límite de caché), estado (mapa, red, GPS,
   coordenadas, proveedor y último error), caché y logs (con el interruptor de

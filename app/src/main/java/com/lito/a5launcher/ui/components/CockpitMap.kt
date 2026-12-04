@@ -19,6 +19,7 @@ import android.view.animation.PathInterpolator
 import android.widget.FrameLayout
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.annotation.DrawableRes
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -32,6 +33,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.LocationOn
@@ -66,7 +68,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -384,7 +385,6 @@ internal fun CockpitMap(
     onDiagnosticsChanged: (MapDiagnostics) -> Unit = {},
 ) {
     val context = LocalContext.current
-    val configuration = LocalConfiguration.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val lifecycleState by lifecycleOwner.lifecycle.currentStateAsState()
     val lifecycleActive = lifecycleState.isAtLeast(Lifecycle.State.STARTED)
@@ -413,9 +413,9 @@ internal fun CockpitMap(
     val statusLoaded = stringResource(R.string.map_status_loaded)
     val statusError = stringResource(R.string.map_status_error)
     val statusInitializationError = stringResource(R.string.map_status_initialization_error)
-    val noConnection = stringResource(R.string.map_offline).uppercase(configuration.locales[0])
-    val noGpsSignal = stringResource(R.string.map_gps_no_signal).uppercase(configuration.locales[0])
-    val noGps = stringResource(R.string.map_gps_no_position).uppercase(configuration.locales[0])
+    val noConnection = stringResource(R.string.map_offline)
+    val noGpsSignal = stringResource(R.string.map_gps_no_signal)
+    val noGps = stringResource(R.string.map_gps_no_position)
     var mapStatus by remember { mutableStateOf(statusInitializing) }
     var mapError by remember { mutableStateOf("") }
     var debugLogPath by remember { mutableStateOf("") }
@@ -624,9 +624,20 @@ internal fun CockpitMap(
             ) {
                 topOverlay()
                 if (!networkAvailable || !gpsAvailable || debugEnabled) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        if (!networkAvailable) StatusBadge(noConnection, colors)
-                        if (!gpsAvailable) StatusBadge(if (hasKnownPosition) noGpsSignal else noGps, colors)
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (!networkAvailable) {
+                            StatusIconBadge(R.drawable.ic_map_no_network, noConnection, colors)
+                        }
+                        if (!gpsAvailable) {
+                            StatusIconBadge(
+                                R.drawable.ic_map_no_gps,
+                                if (hasKnownPosition) noGpsSignal else noGps,
+                                colors,
+                            )
+                        }
                         if (debugEnabled) StatusBadge(mapStatus, colors)
                     }
                 }
@@ -1443,6 +1454,28 @@ private fun RecenterMapButton(
         }
     }
 }
+
+/** A crossed-out symbol for a missing signal; the description names it for accessibility. */
+@Composable
+private fun StatusIconBadge(@DrawableRes icon: Int, description: String, colors: MapThemeColors) {
+    Box(
+        modifier = Modifier
+            .size(StatusIconBadgeSize)
+            .clip(CircleShape)
+            .background(colors.badgeBackground),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            painter = painterResource(icon),
+            contentDescription = description,
+            tint = colors.badgeIcon,
+            modifier = Modifier.size(StatusIconSize),
+        )
+    }
+}
+
+private val StatusIconBadgeSize = 38.dp
+private val StatusIconSize = 22.dp
 
 @Composable
 private fun StatusBadge(text: String, colors: MapThemeColors) {
