@@ -86,18 +86,44 @@ internal fun IllustratedArcGauge(
             val majorLength = half * .07f
             val minorLength = half * .035f
             val needleLength = half * .13f
+            val arcStrokeStyle = Stroke(stroke, cap = cap)
+            val majorStrokeWidth = half * .018f
+            val minorStrokeWidth = half * .011f
+            val needleSide = needleLength * .09f
+            val needleShadowStroke = Stroke(needleSide * .9f)
+            val cachedTicks = ticks.map { (position, major) ->
+                val angle = spec.startAngle + spec.sweep * position
+                val length = if (major) majorLength else minorLength
+                val red = spec.redZoneFrom != null && position > spec.redZoneFrom + 1e-4f
+                CachedArcTick(
+                    start = angleOffset(center, tickBase, angle),
+                    end = angleOffset(center, tickBase + direction * length, angle),
+                    major = major,
+                    red = red,
+                )
+            }
+            val cachedLabels = labels.map { label ->
+                val angle = spec.startAngle + spec.sweep * label.fraction
+                CachedArcLabel(
+                    fraction = label.fraction,
+                    text = label.text,
+                    position = angleOffset(center, half * spec.labelRadius, angle),
+                    red = spec.redZoneFrom != null && label.fraction > spec.redZoneFrom + 1e-4f,
+                )
+            }
+            val needlePath = Path()
             onDrawBehind {
                 val startup = oemStartupPresentation(startupProgress.value)
                 val shown = fraction.value.coerceIn(0f, 1f) * startup.depthProgress
                 val outline = startup.dialOutlineAlpha
                 drawArc(
                     palette.arcTrack, spec.startAngle, spec.sweep, false, arcTopLeft, arcSize,
-                    alpha = outline, style = Stroke(stroke, cap = cap),
+                    alpha = outline, style = arcStrokeStyle,
                 )
                 spec.redZoneFrom?.let { from ->
                     drawArc(
                         palette.redZone, spec.startAngle + spec.sweep * from, spec.sweep * (1f - from), false,
-                        arcTopLeft, arcSize, alpha = .45f * outline, style = Stroke(stroke, cap = cap),
+                        arcTopLeft, arcSize, alpha = .45f * outline, style = arcStrokeStyle,
                     )
                 }
                 if (shown > 0f) {
@@ -105,61 +131,67 @@ internal fun IllustratedArcGauge(
                     val normal = if (red != null) minOf(shown, red) else shown
                     drawArc(
                         palette.arc, spec.startAngle, spec.sweep * normal, false, arcTopLeft, arcSize,
-                        style = Stroke(stroke, cap = cap),
+                        style = arcStrokeStyle,
                     )
                     if (red != null && shown > red) {
                         drawArc(
                             palette.redZone, spec.startAngle + spec.sweep * red, spec.sweep * (shown - red), false,
-                            arcTopLeft, arcSize, style = Stroke(stroke, cap = cap),
+                            arcTopLeft, arcSize, style = arcStrokeStyle,
                         )
                     }
                 }
                 val scaleAlpha = startup.scaleProgress
-                ticks.forEach { (position, major) ->
-                    val angle = spec.startAngle + spec.sweep * position
-                    val red = spec.redZoneFrom != null && position > spec.redZoneFrom + 1e-4f
-                    val color = if (red) palette.redZone else palette.label
-                    val length = if (major) majorLength else minorLength
+                cachedTicks.forEach { tick ->
+                    val color = if (tick.red) palette.redZone else palette.label
                     drawLine(
-                        color.copy(alpha = (if (major) .95f else .6f) * scaleAlpha),
-                        angleOffset(center, tickBase, angle),
-                        angleOffset(center, tickBase + direction * length, angle),
-                        strokeWidth = if (major) half * .018f else half * .011f,
+                        color.copy(alpha = (if (tick.major) .95f else .6f) * scaleAlpha),
+                        tick.start,
+                        tick.end,
+                        strokeWidth = if (tick.major) majorStrokeWidth else minorStrokeWidth,
                         cap = StrokeCap.Round,
                     )
                 }
-                labels.forEach { label ->
-                    val angle = spec.startAngle + spec.sweep * label.fraction
-                    val p = angleOffset(center, half * spec.labelRadius, angle)
+                cachedLabels.forEach { label ->
                     val lit = spec.litLabels && shown + 1e-4f >= label.fraction && shown > 0f
-                    val red = spec.redZoneFrom != null && label.fraction > spec.redZoneFrom + 1e-4f
                     paint.color = when {
-                        red -> palette.redZone
+                        label.red -> palette.redZone
                         lit -> palette.arc
                         else -> palette.label
                     }.toArgb()
                     paint.alpha = (255 * scaleAlpha).toInt()
-                    drawContext.canvas.nativeCanvas.drawText(label.text, p.x, p.y + textMiddle, paint)
+                    drawContext.canvas.nativeCanvas.drawText(label.text, label.position.x, label.position.y + textMiddle, paint)
                 }
                 palette.needle?.let { needle ->
                     if (startup.dialOutlineAlpha > 0f) {
                         val angle = spec.startAngle + spec.sweep * shown
                         val tip = angleOffset(center, radius + stroke * .2f, angle)
                         val back = angleOffset(center, radius - needleLength, angle)
-                        val side = needleLength * .09f
-                        val normal = angleOffset(Offset.Zero, side, angle + 90f)
-                        val path = Path().apply {
-                            moveTo(tip.x, tip.y)
-                            lineTo(back.x + normal.x, back.y + normal.y)
-                            lineTo(back.x - normal.x, back.y - normal.y)
-                            close()
-                        }
-                        drawPath(path, Color.Black.copy(alpha = .35f * outline), style = Stroke(side * .9f))
-                        drawPath(path, needle.copy(alpha = outline))
-                        drawCircle(needle.copy(alpha = outline), side * 1.15f, back)
+                        val normal = angleOffset(Offset.Zero, needleSide, angle + 90f)
+                        needlePath.rewind()
+                        needlePath.moveTo(tip.x, tip.y)
+                        needlePath.lineTo(back.x + normal.x, back.y + normal.y)
+                        needlePath.lineTo(back.x - normal.x, back.y - normal.y)
+                        needlePath.close()
+                        drawPath(needlePath, Color.Black.copy(alpha = .35f * outline), style = needleShadowStroke)
+                        drawPath(needlePath, needle.copy(alpha = outline))
+                        drawCircle(needle.copy(alpha = outline), needleSide * 1.15f, back)
                     }
                 }
             }
         },
     ) { }
 }
+
+private data class CachedArcTick(
+    val start: Offset,
+    val end: Offset,
+    val major: Boolean,
+    val red: Boolean,
+)
+
+private data class CachedArcLabel(
+    val fraction: Float,
+    val text: String,
+    val position: Offset,
+    val red: Boolean,
+)

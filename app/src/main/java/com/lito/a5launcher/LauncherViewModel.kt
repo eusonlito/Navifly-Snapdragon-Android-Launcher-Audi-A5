@@ -137,46 +137,35 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             collectionJobs.forEach { it.cancel() }
             collectionJobs.clear()
 
-            // Start collecting from service flows in parallel
+            // Mirror thread-safe StateFlows directly without bouncing through the main looper twice.
             telemetryService?.let { svc ->
                 _functionalEventLogAccess.value = FunctionalEventLogAccess(
                     svc.functionalEventJournal,
                     svc.functionalEventSettings,
                 )
-                collectionJobs.add(viewModelScope.launch { svc.speedFlow.collect { _speed.value = it } })
-                collectionJobs.add(viewModelScope.launch { svc.rpmFlow.collect { _rpm.value = it } })
-                collectionJobs.add(viewModelScope.launch {
-                    svc.calculatedGearFlow.collect { _gear.value = it }
-                })
-                collectionJobs.add(viewModelScope.launch { svc.doorStatusFlow.collect { _doorStatus.value = it } })
-                collectionJobs.add(viewModelScope.launch { svc.fuelFlow.collect { _fuel.value = it } })
-                collectionJobs.add(viewModelScope.launch { svc.mileageFlow.collect { _mileage.value = it } })
-                collectionJobs.add(viewModelScope.launch { svc.rangeFlow.collect { _range.value = it } })
-                collectionJobs.add(viewModelScope.launch {
-                    svc.tripStatisticsFlow.collect { _tripStatistics.value = it }
-                })
-                collectionJobs.add(viewModelScope.launch {
-                    svc.partialStatisticsFlow.collect { _partialStatistics.value = it }
-                })
-                collectionJobs.add(viewModelScope.launch {
-                    svc.totalStatisticsFlow.collect { _totalStatistics.value = it }
-                })
-                collectionJobs.add(viewModelScope.launch {
-                    svc.pendingRefuelConfirmationFlow.collect {
-                        _pendingRefuelConfirmation.value = it
-                    }
-                })
-                collectionJobs.add(viewModelScope.launch {
-                    svc.journeyHistoryFlow.collect { _journeyHistory.value = it }
-                })
-                collectionJobs.add(viewModelScope.launch { svc.outsideTempFlow.collect { _outsideTemp.value = it } })
-                collectionJobs.add(viewModelScope.launch { svc.seatbeltFlow.collect { _seatbelt.value = it } })
-                collectionJobs.add(viewModelScope.launch { svc.parkingBrakeFlow.collect {
-                    _parkingBrake.value = it
-                } })
-                collectionJobs.add(viewModelScope.launch {
-                    svc.lightsOnFlow.collect { _lightsOn.value = it }
-                })
+                fun <T> mirror(source: StateFlow<T>, target: MutableStateFlow<T>) {
+                    collectionJobs.add(
+                        viewModelScope.launch(Dispatchers.Unconfined) {
+                            source.collect { target.value = it }
+                        },
+                    )
+                }
+                mirror(svc.speedFlow, _speed)
+                mirror(svc.rpmFlow, _rpm)
+                mirror(svc.calculatedGearFlow, _gear)
+                mirror(svc.doorStatusFlow, _doorStatus)
+                mirror(svc.fuelFlow, _fuel)
+                mirror(svc.mileageFlow, _mileage)
+                mirror(svc.rangeFlow, _range)
+                mirror(svc.tripStatisticsFlow, _tripStatistics)
+                mirror(svc.partialStatisticsFlow, _partialStatistics)
+                mirror(svc.totalStatisticsFlow, _totalStatistics)
+                mirror(svc.pendingRefuelConfirmationFlow, _pendingRefuelConfirmation)
+                mirror(svc.journeyHistoryFlow, _journeyHistory)
+                mirror(svc.outsideTempFlow, _outsideTemp)
+                mirror(svc.seatbeltFlow, _seatbelt)
+                mirror(svc.parkingBrakeFlow, _parkingBrake)
+                mirror(svc.lightsOnFlow, _lightsOn)
             }
         }
 

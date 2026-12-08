@@ -106,4 +106,68 @@ class TelemetryServiceSchemaTest {
             restoreConsumptionCalibration(0, 1.45, 38, 1.75),
         )
     }
+
+    @Test
+    fun telemetryStatisticsPublishingThrottlesRoutineSamplesButPublishesStructuralChangesImmediately() {
+        assertTrue(
+            shouldPublishTelemetryStatistics(
+                nowElapsedMs = 100L,
+                lastPublishedAtMs = 0L,
+                tripStartedChanged = false,
+                partialReset = false,
+                maximumSpeedChanged = false,
+                fuelDecision = null,
+            ),
+        )
+        assertFalse(
+            shouldPublishTelemetryStatistics(
+                nowElapsedMs = 900L,
+                lastPublishedAtMs = 100L,
+                tripStartedChanged = false,
+                partialReset = false,
+                maximumSpeedChanged = false,
+                fuelDecision = null,
+            ),
+        )
+        assertTrue(
+            shouldPublishTelemetryStatistics(
+                nowElapsedMs = 1_100L,
+                lastPublishedAtMs = 100L,
+                tripStartedChanged = false,
+                partialReset = false,
+                maximumSpeedChanged = false,
+                fuelDecision = null,
+            ),
+        )
+        assertTrue(
+            shouldPublishTelemetryStatistics(
+                nowElapsedMs = 200L,
+                lastPublishedAtMs = 100L,
+                tripStartedChanged = true,
+                partialReset = false,
+                maximumSpeedChanged = false,
+                fuelDecision = null,
+            ),
+        )
+        assertTrue(
+            shouldPublishTelemetryStatistics(
+                nowElapsedMs = 200L,
+                lastPublishedAtMs = 100L,
+                tripStartedChanged = false,
+                partialReset = false,
+                maximumSpeedChanged = true,
+                fuelDecision = null,
+            ),
+        )
+        assertTrue(
+            shouldPublishTelemetryStatistics(
+                nowElapsedMs = 200L,
+                lastPublishedAtMs = 100L,
+                tripStartedChanged = false,
+                partialReset = false,
+                maximumSpeedChanged = false,
+                fuelDecision = ConfirmedFuelLevelChange.Drop(1),
+            ),
+        )
+    }
 }

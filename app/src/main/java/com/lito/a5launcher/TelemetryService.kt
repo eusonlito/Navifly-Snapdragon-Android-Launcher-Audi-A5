@@ -56,9 +56,27 @@ private fun JSONObject.longOrNull(key: String): Long? = (opt(key) as? Number)?.t
 
 private const val CURRENT_TRIP_SCHEMA = 6
 private const val CURRENT_CONSUMPTION_CALIBRATION_SCHEMA = 2
+internal const val STATISTICS_PUBLISH_INTERVAL_MS = 1_000L
 
 internal fun isCompatibleTripSchema(schema: Int): Boolean =
     schema == CURRENT_TRIP_SCHEMA
+
+internal fun shouldPublishTelemetryStatistics(
+    nowElapsedMs: Long,
+    lastPublishedAtMs: Long,
+    tripStartedChanged: Boolean,
+    partialReset: Boolean,
+    maximumSpeedChanged: Boolean,
+    fuelDecision: ConfirmedFuelLevelChange?,
+): Boolean {
+    if (lastPublishedAtMs == 0L || nowElapsedMs < lastPublishedAtMs) return true
+    if (nowElapsedMs - lastPublishedAtMs >= STATISTICS_PUBLISH_INTERVAL_MS) return true
+    if (tripStartedChanged || partialReset || maximumSpeedChanged) return true
+    return fuelDecision is ConfirmedFuelLevelChange.Initialized ||
+        fuelDecision is ConfirmedFuelLevelChange.Drop ||
+        fuelDecision is ConfirmedFuelLevelChange.Refuel ||
+        fuelDecision is ConfirmedFuelLevelChange.ConfirmationRequired
+}
 
 internal data class ConsumptionCalibrationState(
     val factor: Double = 1.0,
@@ -351,6 +369,13 @@ class TelemetryService : Service() {
     private var currentBootCount = -1
     private var currentTripGeneration = 0L
     private var tripStartedAtEpochMs = 0L
+    private var lastStatisticsPublishedAtMs = 0L
+    private var lastPublishedTripStartedAtMs: Long? = null
+    private var lastPersistedTripVersion = -1L
+    private var lastPersistedTripElapsedMs = -1L
+    private var lastPersistedRecentConsumption: RecentConsumptionState? = null
+    private var lastPersistedRefuelSnapshot: DistanceSinceRefuelPersistenceSnapshot? = null
+    private var lastPersistedTotalSnapshot: DistanceSinceRefuelPersistenceSnapshot? = null
     private var lastPersistedRangeState: RangeConsumptionState? = null
     private var lastPersistedCalibrationState = ConsumptionCalibrationState()
     @Volatile private var shuttingDown = false
@@ -395,6 +420,12 @@ class TelemetryService : Service() {
 
     private val mDashBoardCallback = object : ICallbackfn.Stub() {
         override fun notifyEvt(msg_what: Int, arg1: Int, arg2: Int, bArr: ByteArray?, str: String?) {
+            // Drop ignored EventCenter frames (e.g. msg_what 95/96) before allocating a coroutine.
+            when (msg_what) {
+                90, 93 -> if (bArr == null) return
+                91 -> Unit
+                else -> return
+            }
             val eventSource = if (replayActive) {
                 FunctionalEventSource.REPLAY
             } else {
@@ -404,7 +435,7 @@ class TelemetryService : Service() {
             scope.launch {
                 when (msg_what) {
                     90 -> coreTelemetryMutex.withLock { // Core Telemetry
-                        bArr?.let(TelemetryDecoder::decodeCore)?.let { telemetry ->
+                        TelemetryDecoder.decodeCore(bArr!!)?.let { telemetry ->
                             latestCoreTelemetry = telemetry
                             rawGearType = try {
                                 mEvtService?.getGearType() ?: rawGearType
@@ -416,12 +447,11 @@ class TelemetryService : Service() {
                             _speedFlow.value = telemetry.speed
                             _rpmFlow.value = telemetry.rpm
                             _fuelFlow.value = telemetry.fuelLitres
-                            val drivingSample = DrivingSample(
+                            _calculatedGearFlow.value = gearTelemetryCoordinator.update(
+                                rawGearType = rawGearType,
                                 speed = telemetry.speed,
                                 rpm = telemetry.rpm,
-                                rawGearType = rawGearType,
                             )
-                            _calculatedGearFlow.value = gearTelemetryCoordinator.update(drivingSample)
                             val now = SystemClock.elapsedRealtime()
                             val pendingBefore = confirmedRefuelDetector.pendingConfirmation
                             val fuelDecision = confirmedRefuelDetector.observeDetailed(
@@ -432,7 +462,7 @@ class TelemetryService : Service() {
                                 confirmedRefuelDetector.readyConfirmation
                             val confirmedRefuel = (fuelDecision as? ConfirmedFuelLevelChange.Refuel)
                                 ?.let { decision ->
-                                    decision to _partialStatisticsFlow.value.distanceKm
+                                    decision to distanceSinceRefuelTracker.distanceKm()
                                 }
                             val tripMetrics = tripSession.onTelemetryWithFuelDecision(
                                 telemetry.speed,
@@ -441,9 +471,10 @@ class TelemetryService : Service() {
                                 now,
                                 fuelDecision,
                             )
-                            publishTripMetrics(
-                                tripMetrics,
-                                now,
+                            _rangeFlow.value = authoritativeRangeKm(tripMetrics)
+                            val tripFuelUsage = CumulativeFuelUsage(
+                                tripMetrics.fuelUsedLitres,
+                                tripMetrics.confirmedCanFuelUsedLitres,
                             )
                             val partialUpdate = applyFuelDecisionAndRecordPartialReset(
                                 confirmedRefuel = confirmedRefuel,
@@ -453,10 +484,7 @@ class TelemetryService : Service() {
                                         telemetry.fuelLitres,
                                         now,
                                         fuelDecision,
-                                        CumulativeFuelUsage(
-                                            tripMetrics.fuelUsedLitres,
-                                            tripMetrics.confirmedCanFuelUsedLitres,
-                                        ),
+                                        tripFuelUsage,
                                         currentTripGeneration,
                                     )
                                 },
@@ -479,8 +507,31 @@ class TelemetryService : Service() {
                                     source = eventSource,
                                 )
                             }
-                            publishDistanceSinceRefuel(partialUpdate)
-                            advanceTotalStatistics(telemetry, now, fuelDecision)
+                            val totalUpdate = totalStatisticsTracker.advanceWithFuelDecision(
+                                telemetry.speed,
+                                telemetry.fuelLitres,
+                                now,
+                                fuelDecision,
+                                tripFuelUsage,
+                                currentTripGeneration,
+                                resetStatisticsOnRefuel = false,
+                            )
+                            if (shouldPublishTelemetryStatistics(
+                                    nowElapsedMs = now,
+                                    lastPublishedAtMs = lastStatisticsPublishedAtMs,
+                                    tripStartedChanged =
+                                        tripMetrics.startedAtElapsedMs != lastPublishedTripStartedAtMs,
+                                    partialReset = partialUpdate.statisticsReset,
+                                    maximumSpeedChanged = partialUpdate.maximumSpeedChange != null,
+                                    fuelDecision = fuelDecision,
+                                )
+                            ) {
+                                _tripStatisticsFlow.value = tripMetrics.statistics
+                                _partialStatisticsFlow.value = partialUpdate.statistics
+                                _totalStatisticsFlow.value = totalUpdate.statistics
+                                lastStatisticsPublishedAtMs = now
+                                lastPublishedTripStartedAtMs = tripMetrics.startedAtElapsedMs
+                            }
                             val pendingChanged = pendingBefore !=
                                 confirmedRefuelDetector.pendingConfirmation
                             if (pendingChanged ||
@@ -492,7 +543,7 @@ class TelemetryService : Service() {
                                 persistDistanceSinceRefuel(
                                     synchronously = pendingChanged,
                                 )
-                                persistTripSession()
+                                persistTripSession(now = now)
                             }
                             telemetry.odometerKm?.takeIf { it > 0 }?.let {
                                 _mileageFlow.value = it
@@ -501,7 +552,7 @@ class TelemetryService : Service() {
                         }
                     }
                     93 -> { // Door Status
-                        bArr?.let(TelemetryDecoder::decodeDoors)?.let {
+                        TelemetryDecoder.decodeDoors(bArr!!)?.let {
                             _doorStatusFlow.value = it
                         }
                     }
@@ -598,7 +649,6 @@ class TelemetryService : Service() {
         Log.i(TAG, "Creating TelemetryService...")
         startAsForegroundService()
         initializeFunctionalEvents()
-        publishJourneyHistory()
         val refuelState = refuelStore.read()
         confirmedRefuelDetector = ConfirmedRefuelDetector(
             refuelState.lastFuelLitres,
@@ -613,12 +663,13 @@ class TelemetryService : Service() {
             totalState.statisticsState,
             refuelDetector = null,
         )
-        publishTripMetrics(tripSession.onTick(SystemClock.elapsedRealtime()))
+        val createdAt = SystemClock.elapsedRealtime()
+        publishTripMetrics(tripSession.onTick(createdAt), createdAt)
         journeyHistoryManager.initializePartial(
             System.currentTimeMillis() - refuelState.statisticsState.elapsedMs.coerceAtLeast(0L),
         )
-        publishJourneyHistory()
-        persistTripSession()
+        scope.launch(Dispatchers.IO) { publishJourneyHistory() }
+        persistTripSession(now = createdAt, force = true)
         startTripMetrics()
         runCatching {
             contentResolver.registerContentObserver(
@@ -646,14 +697,17 @@ class TelemetryService : Service() {
         eventConnectionJob = null
         tripMetricsJob?.cancel()
         tripMetricsJob = null
-        refreshTripAndPartial(SystemClock.elapsedRealtime())
-        persistTripSession()
+        val destroyedAt = SystemClock.elapsedRealtime()
+        refreshTripAndPartial(destroyedAt)
+        persistTripSession(now = destroyedAt, force = true)
         persistDistanceSinceRefuel(synchronously = true)
-        runCatching { contentResolver.unregisterContentObserver(providerObserver) }
+        runCatching { contentResolver.unregisterContentObserver(providerObserver) }.let { }
         stopTelemetryReplay()
         unbindEventService()
         scope.cancel()
-        if (::functionalEventJournal.isInitialized) runCatching { functionalEventJournal.close() }
+        if (::functionalEventJournal.isInitialized) {
+            runCatching { functionalEventJournal.close() }.let { }
+        }
         super.onDestroy()
     }
 
@@ -802,10 +856,11 @@ class TelemetryService : Service() {
             while (isActive) {
                 delay(1_000L)
                 coreTelemetryMutex.withLock {
-                    refreshTripAndPartial(SystemClock.elapsedRealtime())
+                    val now = SystemClock.elapsedRealtime()
+                    refreshTripAndPartial(now)
                     persistenceTicks++
                     if (persistenceTicks >= 10) {
-                        persistTripSession()
+                        persistTripSession(now = now)
                         persistDistanceSinceRefuel()
                         persistenceTicks = 0
                     }
@@ -817,10 +872,13 @@ class TelemetryService : Service() {
     private fun publishTripMetrics(
         metrics: TripMetricsSnapshot,
         now: Long = SystemClock.elapsedRealtime(),
+        updateTotal: Boolean = true,
     ) {
         _tripStatisticsFlow.value = metrics.statistics
         _rangeFlow.value = authoritativeRangeKm(metrics)
-        if (::totalStatisticsTracker.isInitialized) {
+        lastStatisticsPublishedAtMs = now
+        lastPublishedTripStartedAtMs = metrics.startedAtElapsedMs
+        if (updateTotal && ::totalStatisticsTracker.isInitialized) {
             _totalStatisticsFlow.value = totalStatisticsTracker.onTick(
                 now,
                 CumulativeFuelUsage(metrics.fuelUsedLitres, metrics.confirmedCanFuelUsedLitres),
@@ -833,14 +891,17 @@ class TelemetryService : Service() {
         telemetry: CoreTelemetry,
         now: Long,
         decision: ConfirmedFuelLevelChange?,
+        tripMetrics: TripMetricsSnapshot,
     ) {
-        val statistics = _tripStatisticsFlow.value
         _totalStatisticsFlow.value = totalStatisticsTracker.advanceWithFuelDecision(
             telemetry.speed,
             telemetry.fuelLitres,
             now,
             decision,
-            CumulativeFuelUsage(statistics.fuelUsedLitres, statistics.confirmedCanFuelUsedLitres),
+            CumulativeFuelUsage(
+                tripMetrics.fuelUsedLitres,
+                tripMetrics.confirmedCanFuelUsedLitres,
+            ),
             currentTripGeneration,
             resetStatisticsOnRefuel = false,
         ).statistics
@@ -926,7 +987,7 @@ class TelemetryService : Service() {
             odometerKm = _mileageFlow.value.takeIf { it > 0 },
             outsideTemperatureCelsius = _outsideTempFlow.value,
         )
-        val partialBeforeKm = _partialStatisticsFlow.value.distanceKm
+        val partialBeforeKm = distanceSinceRefuelTracker.distanceKm()
         if (decision is ConfirmedFuelLevelChange.Refuel && resetPartialStatistics) {
             closeCurrentPartial(System.currentTimeMillis())
         }
@@ -937,7 +998,7 @@ class TelemetryService : Service() {
             now,
             decision,
         )
-        publishTripMetrics(tripMetrics, now)
+        publishTripMetrics(tripMetrics, now, updateTotal = false)
         val partialUpdate = distanceSinceRefuelTracker.advanceWithFuelDecision(
             telemetry.speed,
             fuelLitres,
@@ -960,32 +1021,45 @@ class TelemetryService : Service() {
             )
         }
         publishDistanceSinceRefuel(partialUpdate)
-        advanceTotalStatistics(telemetry, now, decision)
-        persistTripSession()
+        advanceTotalStatistics(telemetry, now, decision, tripMetrics)
+        persistTripSession(now = now)
         persistDistanceSinceRefuel(synchronously = true)
     }
 
     private fun persistDistanceSinceRefuel(synchronously: Boolean = false) {
         if (!::distanceSinceRefuelTracker.isInitialized) return
-        refuelStore.write(
-            distanceSinceRefuelTracker.persistenceSnapshot().copy(
-                pendingRefuelConfirmation = confirmedRefuelDetector.pendingConfirmation,
-            ),
-            synchronously = synchronously,
+        val refuelSnapshot = distanceSinceRefuelTracker.persistenceSnapshot().copy(
+            pendingRefuelConfirmation = confirmedRefuelDetector.pendingConfirmation,
         )
+        if (synchronously || refuelSnapshot != lastPersistedRefuelSnapshot) {
+            refuelStore.write(refuelSnapshot, synchronously = synchronously)
+            lastPersistedRefuelSnapshot = refuelSnapshot
+        }
         if (::totalStatisticsTracker.isInitialized) {
-            totalStatisticsStore.write(
-                totalStatisticsTracker.persistenceSnapshot(),
-                synchronously = synchronously,
-            )
+            val totalSnapshot = totalStatisticsTracker.persistenceSnapshot()
+            if (synchronously || totalSnapshot != lastPersistedTotalSnapshot) {
+                totalStatisticsStore.write(totalSnapshot, synchronously = synchronously)
+                lastPersistedTotalSnapshot = totalSnapshot
+            }
         }
     }
 
-    private fun persistTripSession() {
+    private fun persistTripSession(
+        now: Long = SystemClock.elapsedRealtime(),
+        force: Boolean = false,
+    ) {
         if (!::tripSession.isInitialized) return
+        val version = tripSession.persistenceVersion()
         val state = tripSession.state()
-        if (currentBootCount >= 0) {
-            val statistics = _tripStatisticsFlow.value
+        val elapsedMs = state.startedAtElapsedMs
+            ?.takeIf { it <= now }
+            ?.let { now - it }
+            ?: 0L
+        if (currentBootCount >= 0 &&
+            (force || version != lastPersistedTripVersion || elapsedMs != lastPersistedTripElapsedMs)
+        ) {
+            val encodeRecentConsumption = force ||
+                state.recentConsumptionState != lastPersistedRecentConsumption
             tripPreferences.edit {
                 putInt(TRIP_SCHEMA, CURRENT_TRIP_SCHEMA)
                 putInt(TRIP_BOOT_COUNT, currentBootCount)
@@ -993,7 +1067,7 @@ class TelemetryService : Service() {
                 putLong(TRIP_STARTED_AT, state.startedAtElapsedMs ?: -1L)
                 putLong(TRIP_STARTED_AT_EPOCH_MS, tripStartedAtEpochMs)
                 putLong(TRIP_UPDATED_AT_EPOCH_MS, System.currentTimeMillis())
-                putLong(TRIP_ELAPSED_MS, statistics.elapsedMs)
+                putLong(TRIP_ELAPSED_MS, elapsedMs)
                 putLong(TRIP_DISTANCE_BITS, state.distanceKm.toRawBits())
                 putLong(TRIP_FUEL_USED_BITS, state.fuelUsedLitres.toRawBits())
                 putLong(
@@ -1002,7 +1076,9 @@ class TelemetryService : Service() {
                 )
                 putLong(TRIP_VIRTUAL_FUEL_BITS, state.virtualFuelLitres.toRawBits())
                 state.lastFuelLitres?.let { putInt(TRIP_LAST_FUEL_LITRES, it) }
-                putString(TRIP_RECENT_CONSUMPTION, state.recentConsumptionState.encode())
+                if (encodeRecentConsumption) {
+                    putString(TRIP_RECENT_CONSUMPTION, state.recentConsumptionState.encode())
+                }
                 putLong(
                     TRIP_RANGE_BASELINE_BITS,
                     (state.rangeBaselineConsumption ?: DEFAULT_RANGE_CONSUMPTION_L_PER_100_KM)
@@ -1016,6 +1092,11 @@ class TelemetryService : Service() {
                 state.currentObservedFuelLitres?.let {
                     putInt(TRIP_CURRENT_OBSERVED_FUEL_LITRES, it)
                 } ?: remove(TRIP_CURRENT_OBSERVED_FUEL_LITRES)
+            }
+            lastPersistedTripVersion = version
+            lastPersistedTripElapsedMs = elapsedMs
+            if (encodeRecentConsumption) {
+                lastPersistedRecentConsumption = state.recentConsumptionState
             }
         }
         if (state.rangeConsumptionState != lastPersistedRangeState) {
@@ -1058,12 +1139,14 @@ class TelemetryService : Service() {
             ).takeIf { it > 0 },
         )
         journeyHistoryManager.closeTrip(generation, startedAt, endedAt, statistics)
-        publishJourneyHistory()
     }
 
     private fun closeCurrentPartial(endedAtEpochMs: Long) {
-        journeyHistoryManager.closePartial(_partialStatisticsFlow.value, endedAtEpochMs)
-        publishJourneyHistory()
+        val latestPartial = distanceSinceRefuelTracker
+            .onTick(SystemClock.elapsedRealtime())
+            .statistics
+        journeyHistoryManager.closePartial(latestPartial, endedAtEpochMs)
+        scope.launch(Dispatchers.IO) { publishJourneyHistory() }
     }
 
     private fun restoreRangeConsumptionState(): RangeConsumptionState {

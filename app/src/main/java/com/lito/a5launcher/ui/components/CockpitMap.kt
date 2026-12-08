@@ -46,7 +46,6 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -83,13 +82,13 @@ import androidx.core.content.ContextCompat
 import androidx.core.content.edit
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.currentStateAsState
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.lito.a5launcher.R
 import com.lito.a5launcher.normalizeDegrees
 import com.lito.a5launcher.shortestBearingDelta
 import com.lito.a5launcher.location.LOCATION_PREFERENCES
 import com.lito.a5launcher.location.LocationRepository
+import com.lito.a5launcher.location.LocationState
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -362,6 +361,7 @@ private class MapViewSession(val id: String) {
     var paddedWidth = 0
     var paddedHeight = 0
     var paddedViewport: MapViewportSpec? = null
+    var paddingVersion = 0
     var loadStyle: (() -> Unit)? = null
     var styleLoaded = false
     var appliedPalette: MapPalette? = null
@@ -391,23 +391,32 @@ internal fun CockpitMap(
     val debugLogger = remember { MapDebugLogger.get(context) }
     val cockpitId = remember { "C-${UUID.randomUUID().toString().take(8)}" }
     val currentDebugEnabled by rememberUpdatedState(debugEnabled)
-    val diagnostic: (String) -> Unit = { message ->
-        if (currentDebugEnabled) debugLogger.write(message)
+    val diagnostic: (String) -> Unit = remember(debugLogger) {
+        { message -> if (currentDebugEnabled) debugLogger.write(message) }
     }
     var permissionGranted by remember {
         mutableStateOf(hasLocationPermission(context))
     }
-    val locationState by locationRepository.state.collectAsStateWithLifecycle()
     val fallbackPosition = remember { MapPosition(40.4168, -3.7038, 0f, 0f) }
-    val position = locationState.position?.let {
-        MapPosition(it.latitude, it.longitude, it.bearing, it.speedMps)
-    } ?: fallbackPosition
+    val initialPosition = remember(locationRepository) {
+        locationRepository.state.value.position?.let {
+            MapPosition(it.latitude, it.longitude, it.bearing, it.speedMps)
+        } ?: fallbackPosition
+    }
     val motionSmoother = remember {
         MapMotionSmoother().apply {
-            add(position.toMotionSample(SystemClock.elapsedRealtime()))
+            add(initialPosition.toMotionSample(SystemClock.elapsedRealtime()))
         }
     }
-    var tick by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
+    var hasKnownPosition by remember {
+        mutableStateOf(locationRepository.state.value.position != null)
+    }
+    var gpsAvailable by remember {
+        mutableStateOf(
+            permissionGranted &&
+                locationRepository.state.value.gpsAvailable(SystemClock.elapsedRealtime())
+        )
+    }
     val statusInitializing = stringResource(R.string.map_status_initializing)
     val statusLoading = stringResource(R.string.map_status_loading)
     val statusLoaded = stringResource(R.string.map_status_loaded)
@@ -422,15 +431,55 @@ internal fun CockpitMap(
     var rendererStarted by remember { mutableStateOf(false) }
     val cameraTracking = remember { MapCameraTrackingState() }
     val networkAvailable = rememberNetworkAvailability(context, lifecycleActive)
-
-    LaunchedEffect(locationState.position) {
-        locationState.position?.let {
-            val acceptedPosition = MapPosition(it.latitude, it.longitude, it.bearing, it.speedMps)
-            motionSmoother.add(
-                acceptedPosition.toMotionSample(
-                    it.acceptedElapsedMillis ?: SystemClock.elapsedRealtime()
+    val currentPermissionGranted by rememberUpdatedState(permissionGranted)
+    val currentNetworkAvailable by rememberUpdatedState(networkAvailable)
+    val currentMapStatus by rememberUpdatedState(mapStatus)
+    val currentMapError by rememberUpdatedState(mapError)
+    val currentDebugLogPath by rememberUpdatedState(debugLogPath)
+    val currentPoiSnapshot by rememberUpdatedState(poiSnapshot)
+    val currentOnDiagnosticsChanged by rememberUpdatedState(onDiagnosticsChanged)
+    val emitDiagnostics: (LocationState) -> Unit = remember {
+        { state ->
+            val currentPos = state.position
+            val known = currentPos != null
+            val gps = currentPermissionGranted &&
+                state.gpsAvailable(SystemClock.elapsedRealtime())
+            currentOnDiagnosticsChanged(
+                MapDiagnostics(
+                    networkAvailable = currentNetworkAvailable,
+                    gpsAvailable = gps,
+                    hasKnownPosition = known,
+                    mapStatus = currentMapStatus,
+                    mapError = currentMapError,
+                    latitude = currentPos?.latitude,
+                    longitude = currentPos?.longitude,
+                    debugLogPath = currentDebugLogPath,
+                    poiSourceCount = currentPoiSnapshot.sources.size,
+                    poiPointCount = currentPoiSnapshot.totalPoints,
                 )
             )
+        }
+    }
+
+    LaunchedEffect(locationRepository) {
+        locationRepository.state.collect { state ->
+            val accepted = state.position
+            hasKnownPosition = accepted != null
+            if (accepted != null) {
+                motionSmoother.add(
+                    MapMotionSample(
+                        latitude = accepted.latitude,
+                        longitude = accepted.longitude,
+                        bearing = accepted.bearing,
+                        speedMps = accepted.speedMps,
+                        elapsedRealtimeMs =
+                            accepted.acceptedElapsedMillis ?: SystemClock.elapsedRealtime(),
+                    )
+                )
+            }
+            gpsAvailable = currentPermissionGranted &&
+                state.gpsAvailable(SystemClock.elapsedRealtime())
+            emitDiagnostics(state)
         }
     }
     LaunchedEffect(Unit) {
@@ -467,10 +516,6 @@ internal fun CockpitMap(
                 )
             )
         }
-        while (true) {
-            tick = SystemClock.elapsedRealtime()
-            delay(1_000)
-        }
     }
 
     DisposableEffect(permissionGranted, lifecycleActive, locationRepository) {
@@ -481,17 +526,28 @@ internal fun CockpitMap(
         onDispose(stop)
     }
 
-    val hasKnownPosition = locationState.position != null
-    val gpsAvailable = permissionGranted && locationState.gpsAvailable(tick)
     var approachIndex by remember(poiSnapshot) { mutableStateOf<PoiApproachIndex?>(null) }
     var poiApproach by remember(approachIndex) { mutableStateOf<PoiApproach?>(null) }
     LaunchedEffect(poiSnapshot) {
         approachIndex = withContext(Dispatchers.Default) { PoiApproachIndex(poiSnapshot) }
     }
-    LaunchedEffect(approachIndex, tick, lifecycleActive, permissionGranted) {
-        poiApproach = if (lifecycleActive && permissionGranted) {
-            withContext(Dispatchers.Default) { approachIndex?.nearest(locationState, tick) }
-        } else null
+    LaunchedEffect(lifecycleActive, permissionGranted, approachIndex) {
+        if (!lifecycleActive) {
+            poiApproach = null
+            return@LaunchedEffect
+        }
+        val index = approachIndex
+        val hasApproachPoints = permissionGranted && index != null && index.isNotEmpty
+        if (!hasApproachPoints && poiApproach != null) poiApproach = null
+        while (true) {
+            val now = SystemClock.elapsedRealtime()
+            val state = locationRepository.state.value
+            gpsAvailable = permissionGranted && state.gpsAvailable(now)
+            if (hasApproachPoints) {
+                poiApproach = withContext(Dispatchers.Default) { index.nearest(state, now) }
+            }
+            delay(1_000)
+        }
     }
 
     LaunchedEffect(debugEnabled, effectiveTileStyle) {
@@ -538,27 +594,19 @@ internal fun CockpitMap(
         hasKnownPosition,
         mapStatus,
         mapError,
-        position,
         debugLogPath,
         poiSnapshot,
     ) {
-        onDiagnosticsChanged(
-            MapDiagnostics(
-                networkAvailable = networkAvailable,
-                gpsAvailable = gpsAvailable,
-                hasKnownPosition = hasKnownPosition,
-                mapStatus = mapStatus,
-                mapError = mapError,
-                latitude = position.latitude.takeIf { hasKnownPosition },
-                longitude = position.longitude.takeIf { hasKnownPosition },
-                debugLogPath = debugLogPath,
-                poiSourceCount = poiSnapshot.sources.size,
-                poiPointCount = poiSnapshot.totalPoints,
-            )
-        )
+        emitDiagnostics(locationRepository.state.value)
     }
 
-    val mapShape = RoundedCornerShape(viewport.cornerRadius)
+    val onStatusChanged: (String, String) -> Unit = remember {
+        { status, error ->
+            mapStatus = status
+            mapError = error
+        }
+    }
+    val mapShape = remember(viewport.cornerRadius) { RoundedCornerShape(viewport.cornerRadius) }
     Box(
         modifier
             .clip(mapShape)
@@ -566,7 +614,7 @@ internal fun CockpitMap(
     ) {
         if (rendererStarted) {
             CockpitMapView(
-                position = position,
+                initialPosition = initialPosition,
                 motionSmoother = motionSmoother,
                 tileStyle = effectiveTileStyle,
                 zoomPreferenceKey = preferredLightStyle.cacheKey,
@@ -586,10 +634,7 @@ internal fun CockpitMap(
                 statusLoaded = statusLoaded,
                 statusError = statusError,
                 statusInitializationError = statusInitializationError,
-                onStatusChanged = { status, error ->
-                    mapStatus = status
-                    mapError = error
-                },
+                onStatusChanged = onStatusChanged,
                 onDiagnostic = diagnostic,
                 cameraTracking = cameraTracking,
                 modifier = Modifier.fillMaxSize(),
@@ -684,7 +729,7 @@ private fun PoiApproachCard(approach: PoiApproach, colors: MapThemeColors) {
 
 @Composable
 private fun CockpitMapView(
-    position: MapPosition,
+    initialPosition: MapPosition,
     motionSmoother: MapMotionSmoother,
     tileStyle: MapTileStyle,
     zoomPreferenceKey: String,
@@ -792,9 +837,9 @@ private fun CockpitMapView(
                                         isQuickZoomGesturesEnabled = true
                                     }
                                     map.cameraPosition = CameraPosition.Builder()
-                                        .target(LatLng(position.latitude, position.longitude))
+                                        .target(LatLng(initialPosition.latitude, initialPosition.longitude))
                                         .zoom(initialZoom)
-                                        .bearing(position.bearing.toDouble())
+                                        .bearing(initialPosition.bearing.toDouble())
                                         .tilt(38.0)
                                         .build()
                                     session.currentZoom = initialZoom
@@ -908,7 +953,7 @@ private fun CockpitMapView(
                                     }
                                     onDiagnostic(
                                         "${session.id} MAPLIBRE LISTO | tamaño=${width}x${height}" +
-                                            " | centro=${position.latitude},${position.longitude}"
+                                            " | centro=${initialPosition.latitude},${initialPosition.longitude}"
                                     )
                                 }
                             }
@@ -968,15 +1013,23 @@ private fun CockpitMapView(
                 return@LaunchedEffect
             }
             var lastRendered: MapMotionSample? = null
+            var lastProjectedSample: MapMotionSample? = null
+            var lastProjectedApproach: PoiApproach? = null
+            var lastProjectedPaddingVersion = -1
+            var lastProjectedFollowing = true
             var lastFrameNanos = 0L
             onDiagnostic("${session.id} CÁMARA CONTINUA | retardo=250ms | predicción_máxima=1000ms")
             while (currentCoroutineContext().isActive) {
                 withFrameNanos { frameTimeNanos ->
+                    if (frameTimeNanos - lastFrameNanos < CAMERA_FRAME_INTERVAL_NANOS) {
+                        return@withFrameNanos
+                    }
+                    lastFrameNanos = frameTimeNanos
                     val rendered = motionSmoother.positionAt(SystemClock.elapsedRealtime())
-                    val frameDue = frameTimeNanos - lastFrameNanos >=
-                        CAMERA_FRAME_INTERVAL_NANOS
-                    if (rendered != null && cameraTracking.shouldUpdate(
-                            frameDue = frameDue,
+                        ?: return@withFrameNanos
+                    var cameraUpdated = false
+                    if (cameraTracking.shouldUpdate(
+                            frameDue = true,
                             gestureActive = session.userGestureActive,
                             rendered = rendered,
                             previous = lastRendered,
@@ -995,15 +1048,25 @@ private fun CockpitMapView(
                         )
                         lastRendered = rendered
                         cameraTracking.markUpdated()
+                        cameraUpdated = true
                     }
-                    if (rendered != null && frameDue) {
+                    val approach = currentApproach
+                    val following = cameraTracking.isFollowing
+                    val needsProjection = cameraUpdated ||
+                        !following ||
+                        session.userGestureActive ||
+                        rendered != lastProjectedSample ||
+                        approach != lastProjectedApproach ||
+                        session.paddingVersion != lastProjectedPaddingVersion ||
+                        following != lastProjectedFollowing
+                    if (needsProjection) {
                         // Project the vehicle independently of camera tracking so
                         // gestures move the map beneath its actual GPS position.
                         val point = map.projection.toScreenLocation(
                             LatLng(rendered.latitude, rendered.longitude)
                         )
                         markerScreenPosition = Offset(point.x, point.y)
-                        targetScreenPosition = currentApproach?.let { target ->
+                        targetScreenPosition = approach?.let { target ->
                             map.projection.toScreenLocation(LatLng(target.latitude, target.longitude)).let {
                                 Offset(it.x, it.y)
                             }
@@ -1013,8 +1076,11 @@ private fun CockpitMapView(
                             rendered.bearing - camera.bearing.toFloat()
                         )
                         markerZoom = camera.zoom
-                        if (cameraTracking.isFollowing) markerReferenceZoom = camera.zoom
-                        lastFrameNanos = frameTimeNanos
+                        if (following) markerReferenceZoom = camera.zoom
+                        lastProjectedSample = rendered
+                        lastProjectedApproach = approach
+                        lastProjectedPaddingVersion = session.paddingVersion
+                        lastProjectedFollowing = following
                     }
                 }
             }
@@ -1188,13 +1254,13 @@ private fun installPoiLayers(
     }
     session.poiPulseJob?.cancel()
     if (!snapshot.hasPulsingPoints || !session.lifecycleActive || session.map == null) return
+    val first = style.getLayerAs<SymbolLayer>(POI_PULSE_FIRST_LAYER_ID) ?: return
+    val second = style.getLayerAs<SymbolLayer>(POI_PULSE_SECOND_LAYER_ID) ?: return
     session.poiPulseJob = coroutineScope.launch {
         val easing = PathInterpolator(.18f, .66f, .22f, 1f)
-        while (true) {
+        while (style.isFullyLoaded) {
             val phase = (SystemClock.elapsedRealtime() % POI_PULSE_DURATION_MS).toFloat() /
                 POI_PULSE_DURATION_MS
-            val first = style.getLayerAs<SymbolLayer>(POI_PULSE_FIRST_LAYER_ID) ?: break
-            val second = style.getLayerAs<SymbolLayer>(POI_PULSE_SECOND_LAYER_ID) ?: break
             updatePoiPulse(first, easing.getInterpolation(phase))
             updatePoiPulse(second, easing.getInterpolation((phase + .5f) % 1f))
             delay(33)
@@ -1247,6 +1313,7 @@ private fun updateMapLibrePadding(
     session.paddedWidth = width
     session.paddedHeight = height
     session.paddedViewport = viewport
+    session.paddingVersion++
     val padding = mapFocalPadding(
         width = width.toFloat(),
         height = height.toFloat(),

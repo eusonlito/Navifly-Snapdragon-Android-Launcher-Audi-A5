@@ -255,6 +255,20 @@ class FunctionalEventJournalTest {
         }
     }
 
+    @Test
+    fun `chunked reverse line reader preserves order and multibyte utf8 across chunk boundaries`() {
+        withRoot { root ->
+            val file = File(root, "large.jsonl")
+            val expected = (1..250).map { index ->
+                """{"index":$index,"label":"señal-cámara-ñandú-°C-${"x".repeat(64)}"}"""
+            }
+            file.writeText(expected.joinToString("\r\n") + "\n")
+            assertTrue(file.length() > 16_384L)
+
+            assertEquals(expected.asReversed(), FunctionalEventJournal.reverseLines(file).toList())
+        }
+    }
+
     private fun draft(epochMs: Long = 1_000, index: Int) = FunctionalEventDraft(
         bootSession = 2,
         capturedAtEpochMs = epochMs,

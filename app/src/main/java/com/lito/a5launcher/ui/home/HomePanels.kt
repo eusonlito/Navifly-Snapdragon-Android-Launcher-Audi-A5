@@ -25,7 +25,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -98,13 +98,12 @@ internal fun GlassPanel(
             .clip(shape)
             .background(tokens.surface)
             // Light falling on the top of the glass, fading out before the content.
-            .drawBehind {
-                drawRect(
-                    Brush.verticalGradient(
-                        listOf(Color.White.copy(alpha = GLASS_SHEEN_ALPHA), Color.Transparent),
-                        endY = size.height * .55f,
-                    ),
+            .drawWithCache {
+                val sheen = Brush.verticalGradient(
+                    listOf(Color.White.copy(alpha = GLASS_SHEEN_ALPHA), Color.Transparent),
+                    endY = size.height * .55f,
                 )
+                onDrawBehind { drawRect(sheen) }
             }
             .border(1.dp, tokens.surfaceBorder, shape),
         contentAlignment = contentAlignment,

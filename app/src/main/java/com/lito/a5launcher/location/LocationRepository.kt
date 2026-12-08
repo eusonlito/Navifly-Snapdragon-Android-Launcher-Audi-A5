@@ -16,6 +16,25 @@ import kotlinx.coroutines.flow.asStateFlow
 internal const val ACTIVE_LOCATION_MAX_AGE_MS = 30_000L
 private const val RECENT_GPS_PRIORITY_MS = 15_000L
 internal const val LOCATION_PREFERENCES = "cockpit_map_location"
+internal const val LOCATION_PERSIST_INTERVAL_MS = 30_000L
+internal const val LOCATION_PERSIST_DISTANCE_METRES = 250.0
+
+internal fun shouldPersistLocation(
+    previous: ValidatedLocation?,
+    next: ValidatedLocation,
+    lastPersistedElapsedMillis: Long?,
+    nowElapsedMillis: Long,
+): Boolean {
+    if (previous == null || lastPersistedElapsedMillis == null) return true
+    if (nowElapsedMillis < lastPersistedElapsedMillis) return true
+    if (nowElapsedMillis - lastPersistedElapsedMillis >= LOCATION_PERSIST_INTERVAL_MS) return true
+    return geodesicDistanceMetres(
+        previous.latitude,
+        previous.longitude,
+        next.latitude,
+        next.longitude,
+    ) >= LOCATION_PERSIST_DISTANCE_METRES
+}
 
 internal enum class LocationProvider { GPS, NETWORK }
 
@@ -151,6 +170,9 @@ internal class LocationRepository(context: Context) {
     private val observers = linkedSetOf<(String) -> Unit>()
     private var manager: LocationManager? = null
     private var listener: LocationListener? = null
+    private var lastPersistedLocation: ValidatedLocation? = initialPosition
+    private var lastPersistedElapsedMillis: Long? = null
+    private var hasUnpersistedLocation = false
 
     @SuppressLint("MissingPermission")
     fun start(diagnostic: (String) -> Unit = {}): () -> Unit {
@@ -186,6 +208,9 @@ internal class LocationRepository(context: Context) {
         listener?.let { current -> runCatching { manager?.removeUpdates(current) } }
         listener = null
         manager = null
+        if (hasUnpersistedLocation) {
+            _state.value.position?.let { persistLocation(it, android.os.SystemClock.elapsedRealtime()) }
+        }
     }
 
     private fun accept(location: Location) {
@@ -203,13 +228,20 @@ internal class LocationRepository(context: Context) {
             speedMps = location.speed.takeIf { location.hasSpeed() } ?: 0f,
             elapsedRealtimeNanos = location.elapsedRealtimeNanos,
         )
-        when (val decision = validator.evaluate(sample, android.os.SystemClock.elapsedRealtime())) {
+        val nowElapsedMillis = android.os.SystemClock.elapsedRealtime()
+        when (val decision = validator.evaluate(sample, nowElapsedMillis)) {
             is LocationDecision.Accepted -> {
                 _state.value = LocationState(decision.location, decision.gpsFixElapsedMillis)
-                preferences.edit {
-                    putLong("latitude", decision.location.latitude.toBits())
-                    putLong("longitude", decision.location.longitude.toBits())
-                    putFloat("bearing", decision.location.bearing)
+                if (shouldPersistLocation(
+                        previous = lastPersistedLocation,
+                        next = decision.location,
+                        lastPersistedElapsedMillis = lastPersistedElapsedMillis,
+                        nowElapsedMillis = nowElapsedMillis,
+                    )
+                ) {
+                    persistLocation(decision.location, nowElapsedMillis)
+                } else {
+                    hasUnpersistedLocation = true
                 }
                 emit(
                     "GPS MUESTRA ACEPTADA | proveedor=${location.provider}" +
@@ -222,6 +254,17 @@ internal class LocationRepository(context: Context) {
                 "GPS MUESTRA RECHAZADA | proveedor=${location.provider} | motivo=${decision.reason.name}"
             )
         }
+    }
+
+    private fun persistLocation(location: ValidatedLocation, nowElapsedMillis: Long) {
+        preferences.edit {
+            putLong("latitude", location.latitude.toBits())
+            putLong("longitude", location.longitude.toBits())
+            putFloat("bearing", location.bearing)
+        }
+        lastPersistedLocation = location
+        lastPersistedElapsedMillis = nowElapsedMillis
+        hasUnpersistedLocation = false
     }
 
     private fun emit(message: String) = observers.forEach { it(message) }

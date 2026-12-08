@@ -30,6 +30,7 @@ internal class PoiApproachIndex(snapshot: PoiSnapshot) {
         }
     }.sortedBy(Point::latitude)
     private val maximumDistanceMetres = points.maxOfOrNull { it.alertDistanceMetres } ?: 0
+    val isNotEmpty: Boolean get() = points.isNotEmpty()
 
     fun nearest(location: LocationState, nowElapsedMillis: Long): PoiApproach? {
         if (!location.gpsAvailable(nowElapsedMillis)) return null

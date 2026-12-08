@@ -217,13 +217,15 @@ fun DashboardScreen(viewModel: LauncherViewModel, modifier: Modifier = Modifier)
         }
     }
     // Derived holders: only the clock text recomposes when the minute changes.
-    val timeState = remember(dashboardLocale) {
-        derivedStateOf { SimpleDateFormat("HH:mm", dashboardLocale).format(Date(clockNow)) }
+    val timeFormatter = remember(dashboardLocale) { SimpleDateFormat("HH:mm", dashboardLocale) }
+    val dateFormatter = remember(dashboardLocale) {
+        DateFormat.getDateInstance(DateFormat.FULL, dashboardLocale)
     }
-    val dateState = remember(dashboardLocale) {
-        derivedStateOf {
-            DateFormat.getDateInstance(DateFormat.FULL, dashboardLocale).format(Date(clockNow))
-        }
+    val timeState = remember(timeFormatter) {
+        derivedStateOf { timeFormatter.format(Date(clockNow)) }
+    }
+    val dateState = remember(dateFormatter) {
+        derivedStateOf { dateFormatter.format(Date(clockNow)) }
     }
     val apps by viewModel.installedApps.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -914,8 +916,8 @@ fun DashboardScreen(viewModel: LauncherViewModel, modifier: Modifier = Modifier)
                     onAssistantSaved = assistantController::refreshSettings,
                     functionalEventLogAccess = functionalEventLogAccess,
                     journeyHistory = journeyHistory,
-                    tripStatistics = tripStatistics,
-                    partialStatistics = partialStatistics,
+                    tripStatisticsState = tripStatisticsState,
+                    partialStatisticsState = partialStatisticsState,
                     onJourneyHistoryEnabledChanged = viewModel::setJourneyHistoryEnabled,
                     onDeleteJourneyHistoryRecord = viewModel::deleteJourneyHistoryRecord,
                     onClearJourneyHistory = viewModel::clearJourneyHistory,
@@ -1052,8 +1054,8 @@ private fun LauncherSettingsOverlay(
     onAssistantSaved: () -> Unit,
     functionalEventLogAccess: FunctionalEventLogAccess?,
     journeyHistory: JourneyHistorySnapshot,
-    tripStatistics: JourneyStatisticsSnapshot,
-    partialStatistics: JourneyStatisticsSnapshot,
+    tripStatisticsState: State<JourneyStatisticsSnapshot>,
+    partialStatisticsState: State<JourneyStatisticsSnapshot>,
     onJourneyHistoryEnabledChanged: (Boolean) -> Unit,
     onDeleteJourneyHistoryRecord: (String) -> Unit,
     onClearJourneyHistory: () -> Unit,
@@ -1153,8 +1155,8 @@ private fun LauncherSettingsOverlay(
                 } else historyState.SaveableStateProvider("journey-history") {
                     JourneyHistoryPanel(
                         snapshot = journeyHistory,
-                        tripStatistics = tripStatistics,
-                        partialStatistics = partialStatistics,
+                        tripStatistics = tripStatisticsState.value,
+                        partialStatistics = partialStatisticsState.value,
                         onEnabledChanged = onJourneyHistoryEnabledChanged,
                         onDeleteRecord = onDeleteJourneyHistoryRecord,
                         onClearAll = onClearJourneyHistory,

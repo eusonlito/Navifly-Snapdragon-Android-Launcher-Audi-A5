@@ -18,6 +18,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -118,21 +119,58 @@ internal fun blockLabelRes(item: FooterBlockItem): Int = when (item) {
     FooterBlockItem.ODOMETER -> R.string.dashboard_odometer
 }
 
-/** Reads only the inputs of [item], so other telemetry does not recompose it. */
+/** Reads only the inputs of [item] and recomposes only when the formatted reading changes. */
 @Composable
 internal fun rememberBlockReading(item: FooterBlockItem, state: HomeState): BlockReading? {
     val locale = LocalConfiguration.current.locales[0]
-    return when (item) {
-        FooterBlockItem.TIME, FooterBlockItem.TRIP, FooterBlockItem.CONSUMPTION ->
-            blockReading(item, state.trip.value, state.partial.value, 0, 0, locale)
-        FooterBlockItem.REFUEL_DISTANCE ->
-            blockReading(item, state.trip.value, state.partial.value, 0, 0, locale)
-        FooterBlockItem.RANGE ->
-            blockReading(item, state.trip.value, state.partial.value, state.range.value, 0, locale)
-        FooterBlockItem.ODOMETER ->
-            blockReading(item, state.trip.value, state.partial.value, 0, state.mileage.value, locale)
-        FooterBlockItem.FUEL, FooterBlockItem.WITNESSES -> null
+    val integerFormat = remember(locale) { NumberFormat.getIntegerInstance(locale) }
+    val readingState = remember(item, state, locale, integerFormat) {
+        derivedStateOf {
+            when (item) {
+                FooterBlockItem.TIME -> BlockReading(
+                    formatTripDuration(state.trip.value.elapsedMs),
+                    null,
+                    false,
+                )
+                FooterBlockItem.TRIP -> BlockReading(
+                    formatOneDecimal(state.trip.value.distanceKm, locale),
+                    "km",
+                    false,
+                )
+                FooterBlockItem.CONSUMPTION -> {
+                    val consumption = state.trip.value.calculatedConsumption
+                    BlockReading(
+                        if (consumption.isFinite()) String.format(locale, "%.1f", consumption) else "—",
+                        "L/100",
+                        false,
+                    )
+                }
+                FooterBlockItem.REFUEL_DISTANCE -> BlockReading(
+                    formatOneDecimal(state.partial.value.distanceKm, locale),
+                    "km",
+                    false,
+                )
+                FooterBlockItem.RANGE -> {
+                    val range = state.range.value
+                    BlockReading(
+                        if (range > 0) integerFormat.format(range) else "—",
+                        "km",
+                        range in 1..RANGE_WARNING_KM,
+                    )
+                }
+                FooterBlockItem.ODOMETER -> {
+                    val mileage = state.mileage.value
+                    BlockReading(
+                        if (mileage > 0) integerFormat.format(mileage) else "—",
+                        "km",
+                        false,
+                    )
+                }
+                FooterBlockItem.FUEL, FooterBlockItem.WITNESSES -> null
+            }
+        }
     }
+    return readingState.value
 }
 
 @Composable

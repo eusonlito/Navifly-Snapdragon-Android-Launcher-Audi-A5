@@ -433,6 +433,9 @@ class DistanceSinceRefuelTracker(
     }
 
     @Synchronized
+    fun distanceKm(): Double = distanceKm
+
+    @Synchronized
     fun state() = DistanceSinceRefuelStatisticsState(
         elapsedMs = statisticsElapsedMs,
         movingElapsedMs = statisticsMovingElapsedMs,

@@ -212,8 +212,9 @@ class FunctionalEventJournal(
 
     private fun failedWriterLoop(cause: Throwable) {
         while (true) {
-            val command = queue.poll(250, TimeUnit.MILLISECONDS)
-            if (command == null) {
+            val command: Command = try {
+                queue.take()
+            } catch (_: InterruptedException) {
                 if (shutdownRequested && queue.isEmpty()) return
                 continue
             }
@@ -269,8 +270,9 @@ class FunctionalEventJournal(
         }
 
         while (true) {
-            val command = queue.poll(250, TimeUnit.MILLISECONDS)
-            if (command == null) {
+            val command: Command = try {
+                queue.take()
+            } catch (_: InterruptedException) {
                 if (shutdownRequested && queue.isEmpty()) {
                     sealActive()
                     return
@@ -539,21 +541,42 @@ class FunctionalEventJournal(
         internal fun reverseLines(file: File): Sequence<String> = sequence {
             if (!file.isFile || file.length() == 0L) return@sequence
             RandomAccessFile(file, "r").use { input ->
-                var position = input.length() - 1
-                val bytes = ArrayList<Byte>()
-                while (position >= 0) {
-                    input.seek(position--)
-                    val byte = input.readByte()
-                    if (byte == '\n'.code.toByte()) {
-                        if (bytes.isNotEmpty()) {
-                            yield(bytes.asReversed().toByteArray().toString(StandardCharsets.UTF_8))
-                            bytes.clear()
+                val chunk = ByteArray(8_192)
+                var lineBuffer = ByteArray(256)
+                var lineLength = 0
+                var remaining = input.length()
+
+                fun appendReversedByte(byte: Byte) {
+                    if (lineLength == lineBuffer.size) {
+                        lineBuffer = lineBuffer.copyOf(lineBuffer.size * 2)
+                    }
+                    lineBuffer[lineLength++] = byte
+                }
+
+                fun takeLine(): String {
+                    val forward = ByteArray(lineLength)
+                    for (i in 0 until lineLength) {
+                        forward[i] = lineBuffer[lineLength - 1 - i]
+                    }
+                    lineLength = 0
+                    return String(forward, StandardCharsets.UTF_8)
+                }
+
+                while (remaining > 0L) {
+                    val toRead = minOf(remaining, chunk.size.toLong()).toInt()
+                    remaining -= toRead
+                    input.seek(remaining)
+                    input.readFully(chunk, 0, toRead)
+                    for (index in toRead - 1 downTo 0) {
+                        val byte = chunk[index]
+                        if (byte == '\n'.code.toByte()) {
+                            if (lineLength > 0) yield(takeLine())
+                        } else if (byte != '\r'.code.toByte()) {
+                            appendReversedByte(byte)
                         }
-                    } else if (byte != '\r'.code.toByte()) {
-                        bytes += byte
                     }
                 }
-                if (bytes.isNotEmpty()) yield(bytes.asReversed().toByteArray().toString(StandardCharsets.UTF_8))
+                if (lineLength > 0) yield(takeLine())
             }
         }
     }

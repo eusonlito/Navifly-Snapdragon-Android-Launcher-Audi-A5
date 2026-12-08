@@ -31,6 +31,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.StrokeCap
@@ -144,6 +145,22 @@ internal fun ProgressRingIndicator(
                     val arcTopLeft = Offset(center.x - arcRadius, center.y - arcRadius)
                     val arcSize = Size(arcRadius * 2f, arcRadius * 2f)
                     val arcStroke = 6.dp.toPx()
+                    val glowWidth = 13.dp.toPx()
+                    val tipGlowRadius = glowWidth * 1.3f
+                    val rimStroke = Stroke(1.5.dp.toPx())
+                    val chromeStroke = Stroke(.7.dp.toPx())
+                    val microtextureStrokeWidth = .6.dp.toPx()
+                    val channelStroke = Stroke(9.dp.toPx(), cap = StrokeCap.Butt)
+                    val activeArcStrokeStyle = Stroke(arcStroke, cap = StrokeCap.Butt)
+                    val activeHaloStrokeStyle = Stroke(glowWidth, cap = StrokeCap.Butt)
+                    val redGlowStroke = Stroke(15.dp.toPx(), cap = StrokeCap.Butt)
+                    val majorTickWidth = 1.8.dp.toPx()
+                    val minorTickWidth = .75.dp.toPx()
+                    val defaultTipGlowBrush = Brush.radialGradient(
+                        listOf(activeColor.copy(alpha = .45f), activeColor.copy(alpha = 0f)),
+                        center = Offset.Zero,
+                        radius = tipGlowRadius,
+                    )
                     // RPM labels every 1000; speed labels every 20 km/h with a tick every 5.
                     val labelIntervals = if (isRpm) 6 else (maxValue / SPEED_LABEL_STEP).coerceAtLeast(1)
                     val tickCount = if (isRpm) 48 else labelIntervals * 4
@@ -251,14 +268,14 @@ internal fun ProgressRingIndicator(
                             radius * .485f,
                             center,
                             alpha = startup.depthProgress,
-                            style = Stroke(1.5.dp.toPx()),
+                            style = rimStroke,
                         )
                         drawCircle(
                             brush = hubChrome,
                             radius = radius * .50f,
                             center = center,
                             alpha = .50f * startup.depthProgress,
-                            style = Stroke(.7.dp.toPx()),
+                            style = chromeStroke,
                         )
 
                         // Microtexture lives only in the recessed hub.
@@ -267,7 +284,7 @@ internal fun ProgressRingIndicator(
                                 color = Color.White.copy(alpha = .018f * startup.depthProgress),
                                 start = start,
                                 end = end,
-                                strokeWidth = .6.dp.toPx(),
+                                strokeWidth = microtextureStrokeWidth,
                             )
                         }
 
@@ -280,18 +297,23 @@ internal fun ProgressRingIndicator(
                             useCenter = false,
                             topLeft = arcTopLeft,
                             size = arcSize,
-                            style = Stroke(9.dp.toPx(), cap = StrokeCap.Butt),
+                            style = channelStroke,
                         )
                         val visiblePercentage = animatedPercentage.value * startup.depthProgress
                         if (visiblePercentage > 0f) {
                             drawActiveArc(
                                 center = center,
                                 arcRadius = arcRadius,
+                                topLeft = arcTopLeft,
+                                arcSize = arcSize,
                                 fraction = visiblePercentage,
                                 stroke = arcStroke,
-                                glow = 13.dp.toPx(),
+                                strokeStyle = activeArcStrokeStyle,
+                                haloStyle = activeHaloStrokeStyle,
+                                tipGlowRadius = tipGlowRadius,
+                                defaultTipGlowBrush = defaultTipGlowBrush,
                                 color = activeColor,
-                                tipColor = lerp(activeColor, OemCockpitTokens.RedZone, redZoneGlow.value),
+                                redZoneGlow = redZoneGlow.value,
                             )
                         }
                         if (isRpm && startup.depthProgress > 0f) {
@@ -305,7 +327,7 @@ internal fun ProgressRingIndicator(
                                     useCenter = false,
                                     topLeft = arcTopLeft,
                                     size = arcSize,
-                                    style = Stroke(15.dp.toPx(), cap = StrokeCap.Butt),
+                                    style = redGlowStroke,
                                 )
                             }
                             drawArc(
@@ -315,7 +337,7 @@ internal fun ProgressRingIndicator(
                                 useCenter = false,
                                 topLeft = arcTopLeft,
                                 size = arcSize,
-                                style = Stroke(arcStroke, cap = StrokeCap.Butt),
+                                style = activeArcStrokeStyle,
                             )
                         }
 
@@ -349,7 +371,7 @@ internal fun ProgressRingIndicator(
                                 tickColor,
                                 tick.start,
                                 tick.end,
-                                if (tick.major) 1.8.dp.toPx() else .75.dp.toPx(),
+                                if (tick.major) majorTickWidth else minorTickWidth,
                                 StrokeCap.Butt,
                             )
                         }
@@ -478,11 +500,16 @@ internal fun ProgressRingIndicator(
 private fun DrawScope.drawActiveArc(
     center: Offset,
     arcRadius: Float,
+    topLeft: Offset,
+    arcSize: Size,
     fraction: Float,
     stroke: Float,
-    glow: Float,
+    strokeStyle: Stroke,
+    haloStyle: Stroke,
+    tipGlowRadius: Float,
+    defaultTipGlowBrush: Brush,
     color: Color,
-    tipColor: Color = color,
+    redZoneGlow: Float,
 ) {
     val sweep = DIAL_SWEEP_ANGLE * fraction
     val tipStop = sweep / 360f
@@ -495,25 +522,30 @@ private fun DrawScope.drawActiveArc(
         colorStops = arrayOf(0f to color.copy(alpha = 0f), tipStop to color.copy(alpha = .26f), 1f to color.copy(alpha = .26f)),
         center = center,
     )
-    val topLeft = Offset(center.x - arcRadius, center.y - arcRadius)
-    val arcSize = Size(arcRadius * 2f, arcRadius * 2f)
     fun pointAt(angle: Float): Offset {
         val radians = Math.toRadians(angle.toDouble())
         return Offset(center.x + arcRadius * cos(radians).toFloat(), center.y + arcRadius * sin(radians).toFloat())
     }
     // The gradients start at 0°, so the arc is drawn from there and rotated into place.
     rotate(DIAL_START_ANGLE, center) {
-        drawArc(halo, 0f, sweep, false, topLeft, arcSize, style = Stroke(glow, cap = StrokeCap.Butt))
-        drawArc(arc, 0f, sweep, false, topLeft, arcSize, style = Stroke(stroke, cap = StrokeCap.Butt))
+        drawArc(halo, 0f, sweep, false, topLeft, arcSize, style = haloStyle)
+        drawArc(arc, 0f, sweep, false, topLeft, arcSize, style = strokeStyle)
     }
     // Round ends drawn by hand so each keeps its own colour.
     drawCircle(deep, stroke / 2f, pointAt(DIAL_START_ANGLE))
     val tip = pointAt(DIAL_START_ANGLE + sweep)
     drawCircle(color, stroke / 2f, tip)
-    drawCircle(
-        Brush.radialGradient(listOf(tipColor.copy(alpha = .45f), tipColor.copy(alpha = 0f)), center = tip, radius = glow * 1.3f),
-        glow * 1.3f,
-        tip,
-    )
+    if (redZoneGlow <= 0f) {
+        translate(tip.x, tip.y) {
+            drawCircle(defaultTipGlowBrush, tipGlowRadius, Offset.Zero)
+        }
+    } else {
+        val tipColor = lerp(color, OemCockpitTokens.RedZone, redZoneGlow)
+        drawCircle(
+            Brush.radialGradient(listOf(tipColor.copy(alpha = .45f), tipColor.copy(alpha = 0f)), center = tip, radius = tipGlowRadius),
+            tipGlowRadius,
+            tip,
+        )
+    }
     drawCircle(Color.White.copy(alpha = .9f), stroke * .3f, tip)
 }

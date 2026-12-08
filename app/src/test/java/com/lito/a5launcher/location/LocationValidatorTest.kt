@@ -106,6 +106,25 @@ class LocationValidatorTest {
         assertEquals(null, accept(LocationProvider.NETWORK, null, 0f, 21).travelBearing)
     }
 
+    @Test
+    fun locationPersistenceThrottlesFrequentNearbyFixesAndFlushesAfterIntervalOrDistance() {
+        val origin = ValidatedLocation(40.4168, -3.7038, 0f, 10f, 1_000L)
+        val nearby = origin.copy(latitude = 40.4169, acceptedElapsedMillis = 2_000L)
+        val far = origin.copy(latitude = 40.4200, acceptedElapsedMillis = 3_000L)
+
+        assertTrue(shouldPersistLocation(null, origin, null, 1_000L))
+        assertEquals(false, shouldPersistLocation(origin, nearby, 1_000L, 10_000L))
+        assertTrue(
+            shouldPersistLocation(
+                origin,
+                nearby,
+                1_000L,
+                1_000L + LOCATION_PERSIST_INTERVAL_MS,
+            ),
+        )
+        assertTrue(shouldPersistLocation(origin, far, 1_000L, 3_000L))
+    }
+
     private fun sample(
         provider: LocationProvider,
         latitude: Double = 43.0,

@@ -134,18 +134,22 @@ class ManualGearEstimator {
         if (speed in 1..MAX_CREEP_SPEED_KMH) return "1"
         if (speed < MIN_ESTIMATION_SPEED_KMH) return null
         val observedRatio = rpm.toDouble() / speed
-        val nearest = A5_20_TDI_MANUAL_RATIOS
-            .mapIndexed { index, expected -> GearMatch((index + 1).toString(), expected) }
-            .minBy { match -> kotlin.math.abs(observedRatio - match.ratio) / match.ratio }
-        val relativeError = kotlin.math.abs(observedRatio - nearest.ratio) / nearest.ratio
-        return nearest.gear.takeIf { relativeError <= MAX_RELATIVE_ERROR }
+        var bestIndex = 0
+        var bestError = Double.POSITIVE_INFINITY
+        for (index in A5_20_TDI_MANUAL_RATIOS.indices) {
+            val expected = A5_20_TDI_MANUAL_RATIOS[index]
+            val error = kotlin.math.abs(observedRatio - expected) / expected
+            if (error < bestError) {
+                bestError = error
+                bestIndex = index
+            }
+        }
+        return GEAR_LABELS[bestIndex].takeIf { bestError <= MAX_RELATIVE_ERROR }
     }
 
     fun expectedRatio(gear: String): Double? = gear.toIntOrNull()
         ?.takeIf { it in 1..A5_20_TDI_MANUAL_RATIOS.size }
         ?.let { A5_20_TDI_MANUAL_RATIOS[it - 1] }
-
-    private data class GearMatch(val gear: String, val ratio: Double)
 
     private companion object {
         const val MIN_ESTIMATION_SPEED_KMH = 4
@@ -159,6 +163,7 @@ class ManualGearEstimator {
         // manual profile. Gears 1-3 are calibrated from the recorded A5 trip;
         // gears 4-6 follow the 0B1 ratio progression for the 2.0 TDI.
         val A5_20_TDI_MANUAL_RATIOS = doubleArrayOf(115.0, 61.0, 38.5, 29.0, 23.0, 18.2)
+        val GEAR_LABELS = arrayOf("1", "2", "3", "4", "5", "6")
     }
 }
 
@@ -168,14 +173,28 @@ class GearTelemetryCoordinator(
     private var currentGear = "N"
     private var inconsistent = false
 
-    fun update(sample: DrivingSample): String = updateDetailed(sample).gear
+    fun update(sample: DrivingSample): String =
+        update(sample.rawGearType, sample.speed, sample.rpm)
+
+    fun update(rawGearType: Int, speed: Int, rpm: Int): String {
+        val previous = currentGear
+        val next = estimator.update(rawGearType, speed, rpm)
+        currentGear = next
+        val explicitGear = isExplicitGearType(rawGearType)
+        val recognizedInconsistency = !explicitGear &&
+            speed >= 4 && rpm >= 900 && next == "N" && previous != "N"
+        if (next != "N" || explicitGear) inconsistent = false
+        if (recognizedInconsistency) inconsistent = true
+        return next
+    }
 
     fun updateDetailed(sample: DrivingSample): GearTelemetryUpdate {
         val previous = currentGear
         val next = estimator.update(sample.rawGearType, sample.speed, sample.rpm)
         currentGear = next
         val ratio = sample.speed.takeIf { it > 0 }?.let { sample.rpm.toDouble() / it }
-        val recognizedInconsistency = sample.rawGearType !in setOf(1, 2, 3, 13, 14, 15) &&
+        val explicitGear = isExplicitGearType(sample.rawGearType)
+        val recognizedInconsistency = !explicitGear &&
             sample.speed >= 4 && sample.rpm >= 900 && next == "N" && previous != "N"
         val transition = when {
             recognizedInconsistency && !inconsistent -> GearDecision.Inconsistency(
@@ -195,9 +214,14 @@ class GearTelemetryCoordinator(
             )
             else -> null
         }
-        if (next != "N" || sample.rawGearType in setOf(1, 2, 3, 13, 14, 15)) inconsistent = false
+        if (next != "N" || explicitGear) inconsistent = false
         if (recognizedInconsistency) inconsistent = true
         return GearTelemetryUpdate(next, transition)
+    }
+
+    private fun isExplicitGearType(rawGearType: Int): Boolean = when (rawGearType) {
+        1, 2, 3, 13, 14, 15 -> true
+        else -> false
     }
 }
 
