@@ -22,6 +22,7 @@ internal enum class HomeTheme(val labelRes: Int) {
     FACETS(R.string.home_theme_facets),
     TELEMETRY(R.string.home_theme_telemetry),
     MAP(R.string.home_theme_map),
+    SPORT_RS(R.string.home_theme_sport_rs),
     BLUE_LIGHT(R.string.home_theme_blue_light),
     SUBMARINE(R.string.home_theme_submarine),
     MOON(R.string.home_theme_moon),
@@ -242,12 +243,56 @@ private fun mapHomeTokens(dark: Boolean) = ClassicHomeTokens.copy(
     ),
 )
 
+/**
+ * Sport RS theme: Audi Virtual Cockpit Performance obsidian-titanium finish with
+ * crisp white typography and Audi Sport crimson accents.
+ */
+private val SportRsRed = Color(0xFFE21A2C)
+
+private fun sportRsTokens(dark: Boolean) = HomeTokens(
+    background = Color(0xFF06080A),
+    chrome = Color.Black,
+    surface = Color(0xFF0E1217),
+    surfaceBorder = Color(0xFF8C97A4).copy(alpha = .45f),
+    content = Color.White,
+    label = Color.White.copy(alpha = .66f),
+    accent = SportRsRed,
+    gaugeFill = listOf(Color(0xFFC8D2DC), Color.White),
+    gaugeTrack = Color.White.copy(alpha = .14f),
+    gaugeOutline = Color(0xFFB8C2CC),
+    redZone = SportRsRed,
+    warning = SLineRed,
+    caution = Color(0xFFFFC400),
+    divider = Color.White.copy(alpha = .24f),
+    commandDivider = OemCockpitTokens.Titanium.copy(alpha = .18f),
+    dragPlate = Color(0xFF1C2229),
+    witnessAlert = Color(0xFFFF3B3B),
+    witnessInactive = Color.White.copy(alpha = .78f),
+    witnessLights = Color(0xFF42D36B),
+    fuelInactive = Color.White.copy(alpha = .16f),
+    numberFamily = FontFamily.SansSerif,
+    numberWeight = FontWeight.Black,
+    labelFamily = FontFamily.SansSerif,
+    map = MapThemeColors.Classic.copy(
+        loadingBackground = if (dark) Color(0xFF0A0D11) else Color(0xFFEDEFF0),
+        attribution = if (dark) Color.White.copy(alpha = .42f) else Color.Black.copy(alpha = .45f),
+        cardBackground = Color(0xF00B0E13),
+        cardBorder = SportRsRed.copy(alpha = .55f),
+        cardText = Color.White.copy(alpha = .88f),
+        cardValue = Color.White,
+        controlBackground = Color(0xEE0B0E13),
+        controlBorder = Color(0xFF9EA8B4).copy(alpha = .35f),
+        controlIcon = Color.White,
+        controlAccent = SportRsRed,
+    ),
+)
+
 /** The classic order keeps its original key so existing installs keep their arrangement. */
 internal fun footerBlockOrderKey(theme: HomeTheme): String =
     if (theme == HomeTheme.CLASSIC) "footer_block_order" else "footer_block_order_${theme.name.lowercase()}"
 
 internal fun defaultFooterBlockOrder(theme: HomeTheme): List<FooterBlockItem> = when (theme) {
-    HomeTheme.TELEMETRY, HomeTheme.MAP, HomeTheme.ADVENTURE -> listOf(
+    HomeTheme.TELEMETRY, HomeTheme.MAP, HomeTheme.SPORT_RS, HomeTheme.ADVENTURE -> listOf(
         FooterBlockItem.CONSUMPTION,
         FooterBlockItem.RANGE,
         FooterBlockItem.TIME,
@@ -268,6 +313,7 @@ internal fun homeTokensFor(theme: HomeTheme, dark: Boolean): HomeTokens = when (
     HomeTheme.FACETS -> facetsTokens(dark)
     HomeTheme.TELEMETRY -> telemetryTokens(dark)
     HomeTheme.MAP -> mapHomeTokens(dark)
+    HomeTheme.SPORT_RS -> sportRsTokens(dark)
     HomeTheme.SUBMARINE, HomeTheme.MOON, HomeTheme.GALAXY -> illustratedTokens(illustratedPaletteFor(theme, dark), dark)
     HomeTheme.BLUE_LIGHT -> blueHomeTokens(dark)
     // White witnesses and a dark empty fuel level read better on the bright tiles.

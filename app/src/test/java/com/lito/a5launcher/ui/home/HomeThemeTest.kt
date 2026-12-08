@@ -121,6 +121,20 @@ class HomeThemeTest {
     }
 
     @Test
+    fun sportRsThemeUsesRsAccentAndListsEveryBlock() {
+        assertEquals(HomeTheme.SPORT_RS, parseHomeTheme("SPORT_RS"))
+        val day = homeTokensFor(HomeTheme.SPORT_RS, dark = false)
+        val night = homeTokensFor(HomeTheme.SPORT_RS, dark = true)
+        assertEquals(Color.Black, day.chrome)
+        assertEquals(day.redZone, day.accent)
+        assertEquals(day.copy(map = night.map), night)
+        assertTrue(day.map.attribution.luminance() < night.map.attribution.luminance())
+        assertEquals("footer_block_order_sport_rs", footerBlockOrderKey(HomeTheme.SPORT_RS))
+        assertEquals(FooterBlockItem.entries.toSet(), defaultFooterBlockOrder(HomeTheme.SPORT_RS).toSet())
+        assertEquals(FooterBlockItem.WITNESSES, defaultFooterBlockOrder(HomeTheme.SPORT_RS).last())
+    }
+
+    @Test
     fun roundRectDistanceHandlesCirclesAndRoundedRectangles() {
         // A circle whose inner rectangle collapses to a point after float rounding.
         val circle = Rect(10.1f, 20.3f, 319.22003f, 329.42f)

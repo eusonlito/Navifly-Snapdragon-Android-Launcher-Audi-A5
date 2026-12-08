@@ -1,6 +1,6 @@
 # Temas de la home
 
-La pantalla principal admite diez temas. Todos muestran los mismos
+La pantalla principal admite once temas. Todos muestran los mismos
 datos, conservan el mapa y comparten comportamiento: estadísticas, avisos de
 puntos de interés, Asistente IA y animación de arranque.
 
@@ -11,6 +11,7 @@ puntos de interés, Asistente IA y animación de arranque.
 | **Facetas** | [`theme-facets.png`](../screenshots/es/theme-facets.png) | Velocidad y RPM en tarjetas en forma de L (la de RPM invertida): banda vertical coral-magenta a toda altura y la lectura en el pie, sobre un fondo de facetas en tonos del mismo azul. Los ocho bloques van en una fila inferior. |
 | **Telemetría** | [`theme-telemetry.png`](../screenshots/es/theme-telemetry.png) | Mapa enmarcado a la izquierda y fichas a la derecha: velocidad y RPM absolutas con barras segmentadas, marcha entre corchetes amarillos, cuadrícula abierta de 3×2 valores con pictograma junto a cada etiqueta, combustible y testigos. |
 | **Mapa** | [`theme-map.png`](../screenshots/es/theme-map.png) | El mapa ocupa todo el alto entre el carril de comandos de la izquierda y una única columna a la derecha con todos los valores: reloj, fecha y temperatura, velocidad con la marcha al lado, RPM, y los ocho bloques como una lista de una línea cada uno. |
+| **Sport RS** | [`theme-sport-rs.png`](../screenshots/es/theme-sport-rs.png) | Estética Audi Virtual Cockpit Performance con biseles metálicos en V que abrazan un mapa panorámico central: barras boomerang en espejo a la izquierda (RPM con *shift-lights* arriba y velocidad abajo, ambas cifras en grande con la marcha en placa roja RS en el centro) y telemetría a la derecha con separadores hasta el borde angular, combustible segmentado y testigos. |
 | **Nácar** | — | Tema claro con variante nocturna: carril de comandos a la izquierda, velocidad en una esfera con la marcha y las RPM debajo, mapa a la derecha y los bloques en una fila inferior. |
 | **Submarino** | [`theme-submarine.png`](../screenshots/es/theme-submarine.png) | Ilustrado submarino: velocidad en una portilla de latón con base submarina, RPM en una portilla alargada con la marcha arriba, algas sobre roca, pez y burbujas. Barras superior e inferior transparentes, sólo con su contorno; combustible con barra segmentada. |
 | **Luna** | [`theme-moon.png`](../screenshots/es/theme-moon.png) | Ilustrado lunar con bordes de neón: astronauta saludando en la esfera de velocidad, platillo con alienígena y marcha en insignia en la de RPM, cohete, robot y suelo lunar apoyado en el borde inferior (dos copias en espejo que se unen en el centro), que se intuye tras la barra de valores, ligeramente translúcida. Barra superior en tres píldoras y combustible con barra segmentada. |
@@ -34,7 +35,9 @@ puntos de interés, Asistente IA y animación de arranque.
   reordenación. En Telemetría y Aventura, los seis valores se
   reordenan en las dos direcciones y las fichas de combustible y testigos se
   intercambian entre sí; en Galaxia lo hacen sus dos paneles de la derecha,
-  fuera de la barra inferior. En Mapa los ocho bloques, incluidos combustible
+  fuera de la barra inferior. En Sport RS los seis valores se reordenan en
+  vertical en la columna derecha y combustible y testigos se intercambian entre
+  sí en la base. En Mapa los ocho bloques, incluidos combustible
   y testigos, forman una sola lista vertical y se reordenan entre sí.
 
 ## Reglas visuales comunes
@@ -97,6 +100,26 @@ puntos de interés, Asistente IA y animación de arranque.
 - Tocar viaje, tiempo, consumo, parcial u odómetro abre sus estadísticas, que
   sustituyen sólo al mapa. Una pulsación larga reordena las ocho líneas.
 - El orden inicial es el de Telemetría, con combustible y testigos al final.
+
+## Sport RS
+
+`SportRsHomeLayout` adopta la dirección de Audi Virtual Cockpit Performance
+sobre negro obsidiana con micro-perforado y acentos en rojo RS (`#E21A2C`):
+
+- Cabecera negra continua con la misma barra de comandos estándar que Clásico.
+- El mapa ocupa todo el alto útil bajo la cabecera y alrededor del 58 % del
+  ancho central, abrazado a izquierda y derecha por dos paneles laterales en
+  ángulo (`>` y `<`) con biseles metálicos de titanio cepillado.
+- El panel izquierdo combina dos barras boomerang simétricas en espejo vertical:
+  la superior muestra las RPM (0 a 6, zona roja desde 4.500 y 10 luces de
+  cambio LED progresivas encima) y la inferior la velocidad (0 a 240 km/h).
+  Cada lectura aparece en grande dentro de su propia zona de gráfica, con la
+  marcha en una placa trapezoidal con borde rojo RS y rombo carmesí en la
+  cintura central.
+- El panel derecho agrupa los seis valores de viaje reordenables en vertical,
+  el combustible con barra segmentada inclinada en colores clásicos y los cuatro
+  testigos abajo. El divisor inferior de cada fila (degradado de titanio a rojo
+  RS) se extiende hasta el borde izquierdo en ángulo del panel.
 
 ## Temas ilustrados
 

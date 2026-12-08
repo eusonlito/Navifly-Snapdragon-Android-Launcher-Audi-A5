@@ -327,8 +327,8 @@ a introducirse anchos estructurales fijos pensados para una densidad concreta.
 
 ### Temas de la home
 
-La home admite diez temas (Clásico, Horizonte, Facetas, Telemetría, Mapa,
-Nácar, Submarino, Luna, Galaxia y Aventura) que se eligen en Ajustes → Temas, una cuadrícula de tarjetas
+La home admite once temas (Clásico, Horizonte, Facetas, Telemetría, Mapa,
+Sport RS, Nácar, Submarino, Luna, Galaxia y Aventura) que se eligen en Ajustes → Temas, una cuadrícula de tarjetas
 con la miniatura y el nombre centrado de cada uno. Las reglas de cada tema, los márgenes
 comunes y la reordenación por tema están en
 [`../feature-home-themes/README.md`](../feature-home-themes/README.md).

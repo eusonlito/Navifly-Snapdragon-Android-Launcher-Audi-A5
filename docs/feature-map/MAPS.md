@@ -65,7 +65,7 @@ de los instrumentos. Cada tema de home indica qué bordes tapan sus paneles
 el vehículo en el área restante, al 50 % horizontal y 80 % vertical de esa
 zona. En el tema Clásico, `CockpitMapIntegrationOverlay` pinta un exterior
 negro que sigue la circunferencia de cada esfera y genera los dos límites
-curvos sin alterar el mapa; Horizonte y Facetas usan paneles sobre el mapa, Telemetría, Galaxia y Aventura lo enmarcan, Mapa lo extiende de arriba abajo entre el carril de comandos y la columna de valores y
+curvos sin alterar el mapa; Horizonte y Facetas usan paneles sobre el mapa, Telemetría, Galaxia y Aventura lo enmarcan, Mapa lo extiende de arriba abajo entre el carril de comandos y la columna de valores, Sport RS lo abraza entre dos paneles laterales en ángulo de titanio cepillado y
 Submarino y Luna lo recortan con la silueta de sus instrumentos. Los paneles de estadísticas de viaje
 sustituyen al mapa en todos los temas.
 

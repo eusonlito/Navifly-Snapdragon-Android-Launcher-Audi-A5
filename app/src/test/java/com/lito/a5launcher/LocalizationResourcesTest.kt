@@ -35,6 +35,7 @@ class LocalizationResourcesTest {
             "home_theme_facets",
             "home_theme_telemetry",
             "home_theme_map",
+            "home_theme_sport_rs",
             "home_theme_galaxy",
             "home_theme_adventure",
             "home_theme_submarine",

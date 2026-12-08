@@ -61,7 +61,7 @@ No instales esta versión esperando compatibilidad con:
 - Puntos de interés GeoJSON importables, con categorías, iconos y pulsos
   configurables, y una distancia de aviso por categoría.
 - Marcadores POI de radares suministrados por ficheros locales del usuario.
-- Diez temas para la home (Clásico, Horizonte, Facetas, Telemetría, Mapa, Nácar,
+- Once temas para la home (Clásico, Horizonte, Facetas, Telemetría, Mapa, Sport RS, Nácar,
   Submarino, Luna, Galaxia y Aventura), elegibles con
   miniaturas en Ajustes → Temas. Nácar y los temas ilustrados cambian al modo
   nocturno junto con el mapa. Durante la marcha, los personajes encadenan pequeñas
@@ -108,6 +108,10 @@ Telemetría:
 Mapa:
 
 ![Tema Mapa](docs/screenshots/es/theme-map.png)
+
+Sport RS:
+
+![Tema Sport RS](docs/screenshots/es/theme-sport-rs.png)
 
 Submarino:
 

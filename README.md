@@ -60,7 +60,7 @@ Do not install this build expecting compatibility with:
 - Importable GeoJSON points of interest with configurable categories, icons and
   pulses, and an alert distance per category.
 - Speed-camera POI markers supplied through the user's local files.
-- Ten home themes (Classic, Horizon, Facets, Telemetry, Map, Pearl,
+- Eleven home themes (Classic, Horizon, Facets, Telemetry, Map, Sport RS, Pearl,
   Submarine, Moon, Galaxy and Adventure), chosen from previews in
   Settings → Themes. Pearl and the illustrated homes switch to night colours
   with the map. While driving, the characters play out short stories: the rover collects a sample,
@@ -106,6 +106,10 @@ Telemetry:
 Map:
 
 ![Map theme](docs/screenshots/theme-map.png)
+
+Sport RS:
+
+![Sport RS theme](docs/screenshots/theme-sport-rs.png)
 
 Submarine:
 
