@@ -1,6 +1,6 @@
 # Temas de la home
 
-La pantalla principal admite ocho temas. Todas muestran los mismos
+La pantalla principal admite diez temas. Todos muestran los mismos
 datos, conservan el mapa y comparten comportamiento: estadísticas, avisos de
 puntos de interés, Asistente IA y animación de arranque.
 
@@ -10,6 +10,8 @@ puntos de interés, Asistente IA y animación de arranque.
 | **Horizonte** | [`theme-horizon.png`](../screenshots/es/theme-horizon.png) | Mapa a pantalla completa con paneles de cristal en dos columnas alineadas abajo. Velocidad y RPM en barras horizontales a la izquierda, con relleno en degradado y punta clara; combustible horizontal y testigos a la derecha. |
 | **Facetas** | [`theme-facets.png`](../screenshots/es/theme-facets.png) | Velocidad y RPM en tarjetas en forma de L (la de RPM invertida): banda vertical coral-magenta a toda altura y la lectura en el pie, sobre un fondo de facetas en tonos del mismo azul. Los ocho bloques van en una fila inferior. |
 | **Telemetría** | [`theme-telemetry.png`](../screenshots/es/theme-telemetry.png) | Mapa enmarcado a la izquierda y fichas a la derecha: velocidad y RPM absolutas con barras segmentadas, marcha entre corchetes amarillos, cuadrícula abierta de 3×2 valores con pictograma junto a cada etiqueta, combustible y testigos. |
+| **Mapa** | [`theme-map.png`](../screenshots/es/theme-map.png) | El mapa ocupa todo el alto entre el carril de comandos de la izquierda y una única columna a la derecha con todos los valores: reloj, fecha y temperatura, velocidad con la marcha al lado, RPM, y los ocho bloques como una lista de una línea cada uno. |
+| **Nácar** | — | Tema claro con variante nocturna: carril de comandos a la izquierda, velocidad en una esfera con la marcha y las RPM debajo, mapa a la derecha y los bloques en una fila inferior. |
 | **Submarino** | [`theme-submarine.png`](../screenshots/es/theme-submarine.png) | Ilustrado submarino: velocidad en una portilla de latón con base submarina, RPM en una portilla alargada con la marcha arriba, algas sobre roca, pez y burbujas. Barras superior e inferior transparentes, sólo con su contorno; combustible con barra segmentada. |
 | **Luna** | [`theme-moon.png`](../screenshots/es/theme-moon.png) | Ilustrado lunar con bordes de neón: astronauta saludando en la esfera de velocidad, platillo con alienígena y marcha en insignia en la de RPM, cohete, robot y suelo lunar apoyado en el borde inferior (dos copias en espejo que se unen en el centro), que se intuye tras la barra de valores, ligeramente translúcida. Barra superior en tres píldoras y combustible con barra segmentada. |
 | **Galaxia** | [`theme-galaxy.png`](../screenshots/es/theme-galaxy.png) | Paneles de cristal espaciales: velocidad (con cohete) y RPM con marcha (sobre una nebulosa) en barras a la izquierda, mapa en el centro, combustible sobre la Tierra y testigos sobre suelo lunar a la derecha, y los seis valores en una barra inferior. |
@@ -32,7 +34,8 @@ puntos de interés, Asistente IA y animación de arranque.
   reordenación. En Telemetría y Aventura, los seis valores se
   reordenan en las dos direcciones y las fichas de combustible y testigos se
   intercambian entre sí; en Galaxia lo hacen sus dos paneles de la derecha,
-  fuera de la barra inferior.
+  fuera de la barra inferior. En Mapa los ocho bloques, incluidos combustible
+  y testigos, forman una sola lista vertical y se reordenan entre sí.
 
 ## Reglas visuales comunes
 
@@ -69,6 +72,31 @@ puntos de interés, Asistente IA y animación de arranque.
   reparten los valores en tres columnas (recorrido, velocidad y combustible).
   Cada tema indica qué parte de esa zona tapan sus cajas y el panel deja un
   margen fijo de 32 dp a los lados y 20 dp arriba y abajo.
+
+## Mapa
+
+`MapHomeLayout` deja al mapa todo lo que no son comandos ni valores:
+
+- Carril de comandos a la izquierda (5 % del ancho), como en Telemetría, y
+  columna de valores a la derecha (16,5 % del ancho). El mapa ocupa el resto,
+  de borde superior a borde inferior, sin marco, sin esquinas redondeadas y
+  sin línea de separación con el carril ni con la columna.
+- La columna usa los colores del Clásico sobre negro: cifras blancas, acento
+  cian y zona roja. De arriba abajo: hora y temperatura exterior en una línea
+  con la fecha debajo; velocidad con la marcha en una placa de contorno cian
+  tan alta como sus cifras, sobre una barra de 24 segmentos (uno cada
+  10 km/h); RPM sobre otra de 24 segmentos (uno cada 250 rpm) con la zona
+  roja marcada desde 4.500; y los ocho bloques.
+- Cada bloque es una línea: pictograma de `BlockIcons.kt` y etiqueta a la
+  izquierda y cifra a la derecha, sin unidad, para que la columna sea lo más
+  estrecha posible; sólo velocidad y RPM conservan la suya. El combustible
+  lleva el surtidor, la barra segmentada, que empieza donde las etiquetas, y
+  los litros; los
+  testigos se reparten a lo ancho de la columna y su línea es algo más alta.
+  Entre líneas hay una regla fina.
+- Tocar viaje, tiempo, consumo, parcial u odómetro abre sus estadísticas, que
+  sustituyen sólo al mapa. Una pulsación larga reordena las ocho líneas.
+- El orden inicial es el de Telemetría, con combustible y testigos al final.
 
 ## Temas ilustrados
 
@@ -147,14 +175,19 @@ composición, se prepara antes como una imagen.
 
 ## Miniaturas del selector
 
-`res/drawable-nodpi/theme_preview_<tema>.webp` son las capturas en inglés de
-`docs/screenshots/` (Clásico usa `dashboard.png`) reducidas a 560 px de ancho.
-Cuando cambie la disposición de un tema, se regeneran con:
+`res/drawable-nodpi/theme_preview_<tema>.webp` son capturas en español de cada
+tema reducidas a 560 px de ancho. Cuando cambie la disposición de un tema, se
+regeneran con:
 
 ```bash
-magick docs/screenshots/theme-moon.png -resize 560x -quality 82 \
+magick docs/screenshots/es/theme-moon.png -resize 560x -quality 82 \
   app/src/main/res/drawable-nodpi/theme_preview_moon.webp
 ```
+
+`theme_preview_random.webp`, la miniatura de Aleatorio, es un mosaico con la
+franja izquierda de cada miniatura, en el orden del selector, y un icono de
+mezcla encima. Hay que rehacerlo cuando se añade un tema o cambia una
+miniatura.
 
 ## Código
 

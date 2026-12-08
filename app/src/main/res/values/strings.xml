@@ -122,6 +122,7 @@
     <string name="home_theme_horizon">Horizon</string>
     <string name="home_theme_facets">Facets</string>
     <string name="home_theme_telemetry">Telemetry</string>
+    <string name="home_theme_map">Map</string>
     <string name="home_theme_submarine">Submarine</string>
     <string name="home_theme_moon">Moon</string>
     <string name="home_theme_galaxy">Galaxy</string>

@@ -21,6 +21,7 @@ internal enum class HomeTheme(val labelRes: Int) {
     HORIZON(R.string.home_theme_horizon),
     FACETS(R.string.home_theme_facets),
     TELEMETRY(R.string.home_theme_telemetry),
+    MAP(R.string.home_theme_map),
     BLUE_LIGHT(R.string.home_theme_blue_light),
     SUBMARINE(R.string.home_theme_submarine),
     MOON(R.string.home_theme_moon),
@@ -222,12 +223,31 @@ private fun telemetryTokens(dark: Boolean) = HomeTokens(
     ),
 )
 
+/**
+ * Map theme: the Classic colours on a plain black column, with labels and
+ * bar tracks bright enough to read as a list beside the map.
+ */
+private fun mapHomeTokens(dark: Boolean) = ClassicHomeTokens.copy(
+    label = Color.White.copy(alpha = .64f),
+    gaugeTrack = Color.White.copy(alpha = .16f),
+    divider = Color.White.copy(alpha = .16f),
+    witnessInactive = Color.White.copy(alpha = .34f),
+    fuelInactive = Color.White.copy(alpha = .16f),
+    numberFamily = FontFamily.SansSerif,
+    labelFamily = FontFamily.SansSerif,
+    // The map reaches the screen edges, so its credits lie on the map itself.
+    map = MapThemeColors.Classic.copy(
+        loadingBackground = if (dark) Color(0xFF071014) else Color(0xFFEDEFF0),
+        attribution = if (dark) Color.White.copy(alpha = .42f) else Color.Black.copy(alpha = .45f),
+    ),
+)
+
 /** The classic order keeps its original key so existing installs keep their arrangement. */
 internal fun footerBlockOrderKey(theme: HomeTheme): String =
     if (theme == HomeTheme.CLASSIC) "footer_block_order" else "footer_block_order_${theme.name.lowercase()}"
 
 internal fun defaultFooterBlockOrder(theme: HomeTheme): List<FooterBlockItem> = when (theme) {
-    HomeTheme.TELEMETRY, HomeTheme.ADVENTURE -> listOf(
+    HomeTheme.TELEMETRY, HomeTheme.MAP, HomeTheme.ADVENTURE -> listOf(
         FooterBlockItem.CONSUMPTION,
         FooterBlockItem.RANGE,
         FooterBlockItem.TIME,
@@ -247,6 +267,7 @@ internal fun homeTokensFor(theme: HomeTheme, dark: Boolean): HomeTokens = when (
     HomeTheme.HORIZON -> horizonTokens(dark)
     HomeTheme.FACETS -> facetsTokens(dark)
     HomeTheme.TELEMETRY -> telemetryTokens(dark)
+    HomeTheme.MAP -> mapHomeTokens(dark)
     HomeTheme.SUBMARINE, HomeTheme.MOON, HomeTheme.GALAXY -> illustratedTokens(illustratedPaletteFor(theme, dark), dark)
     HomeTheme.BLUE_LIGHT -> blueHomeTokens(dark)
     // White witnesses and a dark empty fuel level read better on the bright tiles.

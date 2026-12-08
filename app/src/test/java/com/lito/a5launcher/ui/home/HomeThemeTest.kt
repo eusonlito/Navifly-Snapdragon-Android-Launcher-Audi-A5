@@ -106,6 +106,21 @@ class HomeThemeTest {
     }
 
     @Test
+    fun mapThemeKeepsTheClassicColoursAndListsEveryBlock() {
+        assertEquals(HomeTheme.MAP, parseHomeTheme("MAP"))
+        val day = homeTokensFor(HomeTheme.MAP, dark = false)
+        val night = homeTokensFor(HomeTheme.MAP, dark = true)
+        assertEquals(Color.Black, day.background)
+        assertEquals(OemCockpitTokens.Cyan, day.accent)
+        assertEquals(day.copy(map = night.map), night)
+        // The credits lie on the map itself, so they follow its day and night colours.
+        assertTrue(day.map.attribution.luminance() < night.map.attribution.luminance())
+        assertEquals("footer_block_order_map", footerBlockOrderKey(HomeTheme.MAP))
+        assertEquals(FooterBlockItem.entries.toSet(), defaultFooterBlockOrder(HomeTheme.MAP).toSet())
+        assertEquals(FooterBlockItem.WITNESSES, defaultFooterBlockOrder(HomeTheme.MAP).last())
+    }
+
+    @Test
     fun roundRectDistanceHandlesCirclesAndRoundedRectangles() {
         // A circle whose inner rectangle collapses to a point after float rounding.
         val circle = Rect(10.1f, 20.3f, 319.22003f, 329.42f)

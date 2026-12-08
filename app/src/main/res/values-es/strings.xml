@@ -121,6 +121,7 @@
     <string name="home_theme_horizon">Horizonte</string>
     <string name="home_theme_facets">Facetas</string>
     <string name="home_theme_telemetry">Telemetría</string>
+    <string name="home_theme_map">Mapa</string>
     <string name="home_theme_submarine">Submarino</string>
     <string name="home_theme_moon">Luna</string>
     <string name="home_theme_galaxy">Galaxia</string>

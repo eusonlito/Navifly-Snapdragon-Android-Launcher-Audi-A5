@@ -68,6 +68,7 @@ internal fun themePreviewRes(theme: HomeTheme?): Int = when (theme) {
     HomeTheme.HORIZON -> R.drawable.theme_preview_horizon
     HomeTheme.FACETS -> R.drawable.theme_preview_facets
     HomeTheme.TELEMETRY -> R.drawable.theme_preview_telemetry
+    HomeTheme.MAP -> R.drawable.theme_preview_map
     HomeTheme.SUBMARINE -> R.drawable.theme_preview_submarine
     HomeTheme.MOON -> R.drawable.theme_preview_moon
     HomeTheme.GALAXY -> R.drawable.theme_preview_galaxy
