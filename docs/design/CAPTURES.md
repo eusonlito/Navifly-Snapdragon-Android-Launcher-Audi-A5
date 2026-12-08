@@ -67,6 +67,14 @@ mismo haya iniciado. Cada orden `adb` va dirigida a ese emulador por su número
 de serie: ningún otro emulador ni dispositivo conectado al equipo recibe
 órdenes, aunque sea el único en línea.
 
+El emulador headless dibuja por software (`-gpu swiftshader_indirect`) y se
+arranca con `-feature -GLAsyncSwap`. Con esa función activa, el kernel del
+invitado (imagen Android 16, módulo `goldfish_sync`) sufre un kernel panic y
+se reinicia tras cerrar y abrir la app unas diez veces, lo que dejaba el
+dispositivo `offline` en mitad de una tanda de capturas. Sin ella aguanta 80
+reinicios seguidos y las capturas no cambian. Con la GPU del equipo, la que
+usa `scripts/emulator.sh`, el fallo no aparece.
+
 Por defecto también desactiva el modo avión, habilita Wi-Fi y espera a que
 Android confirme una red `VALIDATED`. Si no la consigue, falla en lugar de
 generar accidentalmente una captura con el aviso «Sin conexión». El modo sin red

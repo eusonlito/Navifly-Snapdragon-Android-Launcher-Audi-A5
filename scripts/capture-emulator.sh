@@ -187,8 +187,11 @@ PY
 
 SERIAL=$(emulator_serial) || SERIAL=""
 if [[ -z $SERIAL ]]; then
+    # Con renderizado por software, las barreras de sincronización de
+    # GLAsyncSwap provocan un kernel panic del invitado en goldfish_sync al
+    # reiniciar la app unas pocas veces; sin ellas las capturas son idénticas.
     "$EMULATOR" -avd "$AVD" -skin 2400x896 -no-snapshot -no-window \
-        -gpu swiftshader_indirect -no-audio >"$TEMP_DIR/emulator.log" 2>&1 &
+        -gpu swiftshader_indirect -feature -GLAsyncSwap -no-audio >"$TEMP_DIR/emulator.log" 2>&1 &
     EMULATOR_PID=$!
     STARTED_EMULATOR=true
     deadline=$((SECONDS + 300))

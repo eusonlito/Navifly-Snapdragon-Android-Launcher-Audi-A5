@@ -188,7 +188,12 @@ find_project_emulator() {
 target=$(find_project_emulator)
 if [[ -z $target ]]; then
     echo "[BOOT] Iniciando $PROJECT_AVD..."
-    "$EMULATOR" -avd "$PROJECT_AVD" -gpu "${A5_EMULATOR_GPU:-host}" \
+    gpu_mode=${A5_EMULATOR_GPU:-host}
+    gpu_flags=()
+    # El renderizado por software provoca un kernel panic del invitado
+    # (goldfish_sync) si GLAsyncSwap sigue activo; con la GPU del equipo no ocurre.
+    [[ $gpu_mode == swiftshader* ]] && gpu_flags=(-feature -GLAsyncSwap)
+    "$EMULATOR" -avd "$PROJECT_AVD" -gpu "$gpu_mode" ${gpu_flags[@]+"${gpu_flags[@]}"} \
         -skin "$DISPLAY_SIZE" -dpi-device "$DISPLAY_DENSITY" -allow-host-audio -no-snapstorage &
     emulator_pid=$!
     deadline=$((SECONDS + 180))
