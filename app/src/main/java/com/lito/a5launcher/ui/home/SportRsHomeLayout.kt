@@ -8,11 +8,13 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.absoluteOffset
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -36,12 +38,18 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Canvas
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.ImageShader
+import androidx.compose.ui.graphics.LinearGradientShader
 import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Paint as ComposePaint
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathMeasure
+import androidx.compose.ui.graphics.RadialGradientShader
 import androidx.compose.ui.graphics.ShaderBrush
+import androidx.compose.ui.graphics.Shader
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
@@ -59,6 +67,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
@@ -72,12 +82,17 @@ import com.lito.a5launcher.ui.components.formatDialValue
 import com.lito.a5launcher.ui.components.fuelFraction
 import com.lito.a5launcher.ui.components.fuelSegmentTone
 import com.lito.a5launcher.ui.components.fuelSegments
+import com.lito.a5launcher.ui.components.oemStartupPresentation
 import kotlin.math.PI
-import kotlin.math.atan2
+import kotlin.math.acos
 import kotlin.math.cos
 import kotlin.math.hypot
+import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.round
+import kotlin.math.roundToInt
 import kotlin.math.sin
+import kotlin.math.tan
 
 // Structural proportions calibrated for 2400x896 ultrawide displays (~58% panoramic central map).
 private const val RS_HEADER_HEIGHT = .112f
@@ -96,6 +111,35 @@ private val RsTitaniumMid = Color(0xFF7B8794)
 private val RsTitaniumDark = Color(0xFF333B44)
 private val RsUnitSilver = Color(0xFF9EA9B6)
 
+private val RsRedDim = Color(0xFFD64552)
+private val RsScaleSilver = Color(0xFFB5C0CC)
+private val RsBevelWidth = 8.dp
+// Shared by the header and the left gauges, so the scales start under the clock.
+private val RsEdgePadding = 26.dp
+
+// Left cluster. Lengths are fractions of the wing height unless noted.
+private const val RS_GAUGE_TICKS = 60
+private const val RS_GAUGE_MAJOR = 10
+private const val RS_GAUGE_FRAME_GAP = .034f
+private const val RS_GAUGE_BAR = .0125f
+// Length of the long marks of the scale.
+private const val RS_GAUGE_MAJOR_REACH = .027f
+// Depth of the light under the bar.
+private const val RS_GAUGE_GLOW = .060f
+// Radius of the elbow. Larger than the glow, so the light never folds into a corner.
+private const val RS_GAUGE_ELBOW = .088f
+// Where the glow has already lost most of its light, from the contour (0) to its end (1).
+private const val RS_GAUGE_GLOW_KNEE = .42f
+private const val RS_PLAQUE_HEIGHT = .108f
+private const val RS_SHIFT_LIGHTS = 10
+// Axis of the readings, as a fraction of the wing width.
+private const val RS_AXIS = .385f
+// Lean of the plaque, the shift lights housing and the rhombus, close to the italic figures.
+private const val RS_SLANT = .26f
+
+private val RsRpmLabels = List(7) { it.toString() }
+private val RsSpeedLabels = List(7) { (it * SPEED_DIAL_MAX_KMH / 6).toString() }
+
 private val RsBottomBlocks = setOf(FooterBlockItem.FUEL, FooterBlockItem.WITNESSES)
 
 /**
@@ -104,10 +148,11 @@ private val RsBottomBlocks = setOf(FooterBlockItem.FUEL, FooterBlockItem.WITNESS
  * - Pure black seamless OEM header keeping the exact standard launcher icons untouched.
  * - Large panoramic central map (~58% width × ~89% height) framed by 3D brushed-titanium
  *   V-shaped angular bevels ('>' on the left, '<' on the right).
- * - Left cluster: vertically mirrored twin Audi RS boomerang gauges (RPM 0–6 with redline
- *   from 4.500 and progressive shift-lights LEDs on top; Speed 0–240 mirrored below), with
- *   large RPM and Speed readings each seated in its own gauge zone and the crimson-bordered
- *   RS gear badge centered in the waist between them.
+ * - Left cluster: vertically mirrored twin Audi RS boomerang gauges that follow the frame at a
+ *   constant distance (RPM 0–6 with redline from 4.500 and Speed 0–240). Both scales start at
+ *   the waist, level with the crimson-bordered RS gear plaque, climb the bevel and turn along
+ *   the header and the bottom edge. The plaque carries the progressive shift lights above it,
+ *   and the RPM, gear and Speed readings share one vertical axis.
  * - Right telemetry panel: 6 reorderable rows + classic-colour segmented fuel bar + 4 OEM
  *   witnesses, with every row's bottom silver-to-crimson divider extending flush to the
  *   angled left edge of the panel.
@@ -220,7 +265,7 @@ private fun SportRsTopBar(
                     strokeWidth = 1.dp.toPx(),
                 )
             }
-            .padding(horizontal = 26.dp),
+            .padding(horizontal = RsEdgePadding),
     ) {
         Row(
             Modifier.align(Alignment.CenterStart),
@@ -262,10 +307,10 @@ private fun SportRsTopBar(
 }
 
 /**
- * Left RS wing ('>' shape):
- * - Upper boomerang: RPM 0..6 (redline 4.5..6) + shift-lights LEDs + large RPM readout.
- * - Center waist: slanted red-bordered RS Gear plaque + tilted crimson rhombus.
- * - Lower boomerang (exact vertical mirror): Speed 0..240 + large Speed readout.
+ * Left RS wing ('>' shape). Every piece derives from the wing outline:
+ * - Two mirrored boomerang gauges run parallel to the frame. Both start at the waist; RPM
+ *   climbs the bevel and turns along the header, speed goes down it and along the bottom edge.
+ * - RPM reading, gear plaque with its shift lights and speed reading share one vertical axis.
  */
 @Composable
 private fun SportRsLeftCluster(
@@ -279,170 +324,110 @@ private fun SportRsLeftCluster(
 ) {
     val rpmFraction = animatedGaugeFraction(state.rpm, RPM_SCALE_MAX, rpm = true)
     val speedFraction = animatedGaugeFraction(state.speed, SPEED_DIAL_MAX_KMH, rpm = false)
-    val rpmValue = state.rpm.value
-    val speedText = formatDialValue(state.speed.value, DialType.SPEED)
-    val gearText = state.gear.value
-    val startupProgress = state.startupProgress.value
+    val labelPaint = remember {
+        Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD_ITALIC) }
+    }
+    val bandPaint = remember { ComposePaint().apply { isAntiAlias = false } }
 
-    Box(modifier) {
-        // Metallic V-wing shell, micro-perforated obsidian fill, twin mirrored boomerangs & shift-lights.
-        Canvas(Modifier.fillMaxSize()) {
-            val outerPx = outerWidth.toPx()
-            val tipPx = tipWidth.toPx()
-            val radiusPx = apexRadius.toPx()
-
-            val wingFill = buildLeftWingPath(size.width, size.height, outerPx, tipPx, radiusPx)
-            val bevelEdge = buildLeftBevelPath(size.height, outerPx, tipPx, radiusPx)
-
-            // Soft drop shadow cast onto the map edge.
-            drawPath(
-                bevelEdge,
-                Color.Black.copy(alpha = .55f),
-                style = Stroke(12.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
-            )
-
-            // Obsidian panel surface + subtle micro-perforation texture.
-            drawPath(
-                wingFill,
-                Brush.radialGradient(
-                    listOf(RsObsidianTop, RsObsidianMid, RsObsidianEdge),
-                    center = Offset(size.width * .56f, size.height * .50f),
-                    radius = size.height * .65f,
-                ),
-            )
-            drawPath(wingFill, microMesh, alpha = .22f)
-
-            // 3D brushed-titanium metallic V-bevel along the right edge.
-            drawBrushedBevel(bevelEdge, size.height)
-
-            // Startup reveal factor for gauges.
-            val gaugeAlpha = startupProgress?.let { (it / .45f).coerceIn(0f, 1f) } ?: 1f
-            if (gaugeAlpha > 0f) {
-                val railThickness = size.width * .076f
-                val cornerRadius = size.width * .142f
-                val leftMargin = size.width * .072f
-                val midY = size.height * .50f
-                val waistHalfGap = size.height * .038f
-                val topArmY = size.height * .126f
-                val bottomArmY = size.height - topArmY
-                val elbowX = size.width * .268f
-                val rightArmEndX = outerPx - size.width * .085f
-
-                // 10 progressive shift-lights LEDs centered above the upper RPM horizontal arm.
-                drawRsShiftLights(
-                    startX = elbowX + size.width * .03f,
-                    endX = rightArmEndX - size.width * .01f,
-                    centerY = size.height * .054f,
-                    rpm = rpmValue,
-                    alpha = gaugeAlpha,
-                )
-
-                // UPPER BOOMERANG: RPM 0..6 (with RS crimson redline from 4.5 to 6).
-                val rpmGeom = BoomerangTrack(
-                    start = Offset(leftMargin, midY - waistHalfGap),
-                    elbow = Offset(elbowX, topArmY),
-                    end = Offset(rightArmEndX, topArmY),
-                    cornerRadius = cornerRadius,
-                    inwardSign = 1f, // inner side is downward/rightward into the upper bay
-                )
-                drawRsBoomerangGauge(
-                    track = rpmGeom,
-                    railWidth = railThickness,
-                    fraction = rpmFraction.value,
-                    redZoneFrom = RPM_RED_ZONE_FRACTION,
-                    majorLabels = listOf(
-                        0f to "0",
-                        1f / 6f to "1",
-                        2f / 6f to "2",
-                        3f / 6f to "3",
-                        4f / 6f to "4",
-                        5f / 6f to "5",
-                        1f to "6",
-                    ),
-                    minorDivisions = 12,
-                    alpha = gaugeAlpha,
-                )
-
-                // LOWER BOOMERANG (EXACT VERTICAL MIRROR): Speed 0..240 km/h.
-                val speedGeom = BoomerangTrack(
-                    start = Offset(leftMargin, midY + waistHalfGap),
-                    elbow = Offset(elbowX, bottomArmY),
-                    end = Offset(rightArmEndX, bottomArmY),
-                    cornerRadius = cornerRadius,
-                    inwardSign = -1f, // inner side is upward/rightward into the lower bay
-                )
-                drawRsBoomerangGauge(
-                    track = speedGeom,
-                    railWidth = railThickness,
-                    fraction = speedFraction.value,
-                    redZoneFrom = null,
-                    majorLabels = listOf(
-                        0f to "0",
-                        60f / SPEED_DIAL_MAX_KMH to "60",
-                        120f / SPEED_DIAL_MAX_KMH to "120",
-                        180f / SPEED_DIAL_MAX_KMH to "180",
-                        1f to "240",
-                    ),
-                    minorDivisions = 12,
-                    alpha = gaugeAlpha,
+    BoxWithConstraints(modifier) {
+        val density = LocalDensity.current
+        val widthPx = constraints.maxWidth.toFloat()
+        val heightPx = constraints.maxHeight.toFloat()
+        val geometry = remember(widthPx, heightPx, outerWidth, tipWidth, apexRadius, density) {
+            with(density) {
+                RsClusterGeometry(
+                    width = widthPx,
+                    height = heightPx,
+                    outerPx = outerWidth.toPx(),
+                    tipPx = tipWidth.toPx(),
+                    apexRadiusPx = apexRadius.toPx(),
+                    bevelHalfPx = RsBevelWidth.toPx() / 2f,
+                    startPx = RsEdgePadding.toPx(),
                 )
             }
         }
 
-        // Large RPM reading in the upper boomerang bay, RS Gear plaque in the waist,
-        // and large Speed reading in the lower mirrored boomerang bay.
-        Column(
-            Modifier
-                .fillMaxSize()
-                .padding(
-                    start = tipWidth * .28f,
-                    end = tipWidth * .15f,
-                    top = h * .165f,
-                    bottom = h * .165f,
+        Spacer(
+            Modifier.fillMaxSize().drawBehind {
+                // Soft drop shadow cast onto the map edge.
+                drawPath(
+                    geometry.bevelEdge,
+                    Color.Black.copy(alpha = .55f),
+                    style = Stroke(12.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
                 )
-                .startupOutlineAlpha(state.startupProgress),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.SpaceBetween,
-        ) {
-            // UPPER ZONE: Large RPM reading.
-            Box(
-                Modifier.weight(1f).fillMaxWidth(),
-                contentAlignment = Alignment.Center,
-            ) {
-                SportRsBigReading(
-                    value = rpmValue.toString(),
-                    unit = "rpm",
-                    valueSize = (h.value * .092f).sp,
-                    unitSize = (h.value * .030f).sp,
-                    highlightRed = rpmValue >= RPM_RED_ZONE_START,
+                // Obsidian panel surface + subtle micro-perforation texture.
+                drawPath(
+                    geometry.wingFill,
+                    Brush.radialGradient(
+                        listOf(RsObsidianTop, RsObsidianMid, RsObsidianEdge),
+                        center = Offset(size.width * .56f, size.height * .50f),
+                        radius = size.height * .65f,
+                    ),
                 )
-            }
+                drawPath(geometry.wingFill, microMesh, alpha = .22f)
+                drawBrushedBevel(geometry.bevelEdge, size.height)
 
-            // CENTER WAIST (widest part of the '>' wing): RS red-bordered Gear badge + crimson rhombus.
-            SportRsGearPlaque(
-                gear = gearText,
-                h = h,
-                modifier = Modifier.padding(vertical = h * .012f),
+                val startup = state.startupProgress.value
+                val gaugeAlpha = startup?.let { (it / .45f).coerceIn(0f, 1f) } ?: 1f
+                if (gaugeAlpha > 0f) {
+                    drawRsGauge(geometry.rpmGauge, rpmFraction.value, RsRpmLabels, bandPaint, labelPaint, gaugeAlpha)
+                    drawRsGauge(geometry.speedGauge, speedFraction.value, RsSpeedLabels, bandPaint, labelPaint, gaugeAlpha)
+                }
+                val moduleAlpha = oemStartupPresentation(startup).dialOutlineAlpha
+                if (moduleAlpha > 0f) drawRsGearModule(geometry, state.rpm.value, moduleAlpha)
+            },
+        )
+
+        val rpmValue = state.rpm.value
+        RsZone(geometry.rpmZone, Modifier.startupOutlineAlpha(state.startupProgress)) {
+            SportRsBigReading(
+                value = rpmValue.toString(),
+                unit = "rpm",
+                valueSize = (h.value * .098f).sp,
+                unitSize = (h.value * .030f).sp,
+                highlightRed = rpmValue >= RPM_RED_ZONE_START,
             )
-
-            // LOWER ZONE: Large Speed reading.
-            Box(
-                Modifier.weight(1f).fillMaxWidth(),
-                contentAlignment = Alignment.Center,
-            ) {
-                SportRsBigReading(
-                    value = speedText,
-                    unit = "km/h",
-                    valueSize = (h.value * .110f).sp,
-                    unitSize = (h.value * .032f).sp,
-                    highlightRed = false,
-                )
-            }
+        }
+        RsZone(geometry.gearZone, Modifier.startupOutlineAlpha(state.startupProgress)) {
+            val gearSize = (h.value * .068f).sp
+            Text(
+                text = state.gear.value,
+                color = Color.White,
+                fontSize = gearSize,
+                lineHeight = gearSize,
+                fontWeight = FontWeight.Black,
+                fontStyle = FontStyle.Italic,
+                maxLines = 1,
+                style = TightTextStyle,
+                modifier = Modifier.capHeightBounds(gearSize),
+            )
+        }
+        RsZone(geometry.speedZone, Modifier.startupOutlineAlpha(state.startupProgress)) {
+            SportRsBigReading(
+                value = formatDialValue(state.speed.value, DialType.SPEED),
+                unit = "km/h",
+                valueSize = (h.value * .123f).sp,
+                unitSize = (h.value * .032f).sp,
+                highlightRed = false,
+            )
         }
     }
 }
 
 private const val RPM_RED_ZONE_START = 4500
+
+/** Places its centred content on a rectangle of the wing given in pixels. */
+@Composable
+private fun RsZone(zone: Rect, modifier: Modifier = Modifier, content: @Composable BoxScope.() -> Unit) {
+    val size = with(LocalDensity.current) { DpSize(zone.width.toDp(), zone.height.toDp()) }
+    Box(
+        modifier
+            .absoluteOffset { IntOffset(zone.left.roundToInt(), zone.top.roundToInt()) }
+            .size(size),
+        contentAlignment = Alignment.Center,
+        content = content,
+    )
+}
 
 @Composable
 private fun SportRsBigReading(
@@ -465,7 +450,7 @@ private fun SportRsBigReading(
             style = TightTextStyle,
             modifier = Modifier.capHeightBounds(valueSize),
         )
-        Spacer(Modifier.height(5.dp))
+        Spacer(Modifier.height(6.dp))
         Text(
             text = unit,
             color = RsUnitSilver,
@@ -476,67 +461,6 @@ private fun SportRsBigReading(
             style = TightTextStyle,
             modifier = Modifier.capHeightBounds(unitSize),
         )
-    }
-}
-
-/** Slanted Audi Sport RS gear box with crimson border and tilted RS rhombus accent. */
-@Composable
-private fun SportRsGearPlaque(gear: String, h: Dp, modifier: Modifier = Modifier) {
-    val boxW = h * .175f
-    val boxH = h * .096f
-    val fontSize = (h.value * .068f).sp
-    Box(
-        modifier
-            .size(width = boxW + h * .034f, height = boxH)
-            .drawWithCache {
-                val skew = size.height * .26f
-                val badgeW = boxW.toPx()
-                val pad = 2.dp.toPx()
-                val trap = Path().apply {
-                    moveTo(skew + pad, pad)
-                    lineTo(badgeW - pad, pad)
-                    lineTo(badgeW - skew - pad, size.height - pad)
-                    lineTo(pad, size.height - pad)
-                    close()
-                }
-                val fill = Brush.verticalGradient(
-                    listOf(Color(0xFF281014), Color(0xFF14090B)),
-                )
-                val border = Stroke(2.2.dp.toPx(), join = StrokeJoin.Round)
-                // Signature tilted crimson RS rhombus hugging the right slanted edge.
-                val slashW = size.height * .30f
-                val slashH = size.height * .46f
-                val slashTop = (size.height - slashH) / 2f
-                val slashRight = size.width - 1.dp.toPx()
-                val slashSkew = slashH * .28f
-                val rhombus = Path().apply {
-                    moveTo(slashRight - slashW + slashSkew, slashTop)
-                    lineTo(slashRight, slashTop)
-                    lineTo(slashRight - slashSkew, slashTop + slashH)
-                    lineTo(slashRight - slashW, slashTop + slashH)
-                    close()
-                }
-                onDrawBehind {
-                    drawPath(trap, fill)
-                    drawPath(trap, RsRed, style = border)
-                    drawPath(rhombus, RsRedBright)
-                }
-            },
-        contentAlignment = Alignment.CenterStart,
-    ) {
-        Box(Modifier.width(boxW).fillMaxHeight(), contentAlignment = Alignment.Center) {
-            Text(
-                text = gear,
-                color = Color.White,
-                fontSize = fontSize,
-                lineHeight = fontSize,
-                fontWeight = FontWeight.Black,
-                fontStyle = FontStyle.Italic,
-                maxLines = 1,
-                style = TightTextStyle,
-                modifier = Modifier.capHeightBounds(fontSize),
-            )
-        }
     }
 }
 
@@ -866,7 +790,7 @@ private fun DrawScope.drawBrushedBevel(edge: Path, height: Float) {
         startY = 0f,
         endY = height,
     )
-    drawPath(edge, Color(0xFF0A0C0F), style = Stroke(8.dp.toPx(), cap = StrokeCap.Butt, join = StrokeJoin.Round))
+    drawPath(edge, Color(0xFF0A0C0F), style = Stroke(RsBevelWidth.toPx(), cap = StrokeCap.Butt, join = StrokeJoin.Round))
     drawPath(edge, metallic, style = Stroke(5.5.dp.toPx(), cap = StrokeCap.Butt, join = StrokeJoin.Round))
     drawPath(edge, Color.White.copy(alpha = .45f), style = Stroke(1.1.dp.toPx(), cap = StrokeCap.Butt, join = StrokeJoin.Round))
 }
@@ -899,269 +823,434 @@ private fun rememberMicroPerfBrush(): ShaderBrush {
     }
 }
 
-// --- Parametric Mirrored Boomerang Gauges & Shift-Lights ---
+// --- Left wing geometry: framed boomerang gauges, gear plaque & shift lights ---
+
+/** Shaders of the glow under one stretch of contour: along the header, round the elbow and along the bevel. */
+private class RsBandShaders(val first: Shader, val corner: Shader, val second: Shader)
 
 /**
- * Rounded 2-segment angular boomerang path: diagonal leg from [start] to [elbow],
- * smooth circular arc around [elbow] of radius [cornerRadius], and horizontal leg to [end].
+ * One boomerang gauge. Its bar runs at a constant distance from the frame: an arm along the
+ * header (or the bottom edge), a round elbow and an arm along the bevel. The glow under the bar
+ * fades towards the wing, so the gauge has no inner edge and no inner corner.
+ *
+ * The scale starts at the waist, where both gauges are closest, and grows away from it. Scale
+ * positions are lengths along the bar measured from that end.
+ *
+ * Built for the upper gauge; [mirror] flips it onto the lower half.
  */
-private class BoomerangTrack(
-    val start: Offset,
-    val elbow: Offset,
-    val end: Offset,
-    val cornerRadius: Float,
-    val inwardSign: Float,
+private class RsGauge(
+    startX: Float,
+    private val edgeY: Float,
+    cornerX: Float,
+    endY: Float,
+    run: Float,
+    lean: Float,
+    private val height: Float,
+    private val mirror: Boolean,
+    redFrom: Float?,
 ) {
-    private val leg1Vec = elbow - start
-    private val leg1FullLen = hypot(leg1Vec.x, leg1Vec.y).coerceAtLeast(1f)
-    private val u1 = Offset(leg1Vec.x / leg1FullLen, leg1Vec.y / leg1FullLen)
-    private val u2 = Offset(1f, 0f)
+    /** Thickness of the bar and depth of the glow under it. */
+    val bar = height * RS_GAUGE_BAR
+    val glow = height * RS_GAUGE_GLOW
+    private val radius = height * RS_GAUGE_ELBOW
+    private val turn = acos(run * lean)
+    private val trim = radius * tan(turn / 2f)
+    private val firstLength = cornerX - trim - startX
+    private val arcLength = radius * turn
+    private val secondLength = (endY - edgeY) / lean - trim
+    val length = firstLength + arcLength + secondLength
+    val redStart = redFrom?.let { it * length } ?: Float.MAX_VALUE
+    val hasRedZone = redFrom != null
 
-    // Angle between incoming -u1 and outgoing u2 at the elbow.
-    private val trimDist: Float
-    private val arcStart: Offset
-    private val arcEnd: Offset
-    private val arcCenter: Offset
-    private val startAngle: Float
-    private val sweepAngle: Float
-    private val seg1Len: Float
-    private val arcLen: Float
-    private val seg2Len: Float
-    val totalLength: Float
+    private val startX = startX
+    private val centerX = cornerX - trim
+    private val centerY = edgeY + radius
+    private val secondX = cornerX + run * lean * trim
+    private val secondY = edgeY + lean * trim
+    private val secondDirection = Offset(run * lean, lean)
+    private val secondNormal = Offset(-lean, run * lean)
+    private val sign = if (mirror) -1f else 1f
+
+    private val scratch = Path()
+    private val measure = PathMeasure()
+
+    val contour = Path().apply {
+        val from = place(startX, edgeY)
+        val center = place(centerX, centerY)
+        val end = point(0f)
+        moveTo(from.x, from.y)
+        arcTo(
+            Rect(center.x - radius, center.y - radius, center.x + radius, center.y + radius),
+            startAngleDegrees = sign * -90f,
+            sweepAngleDegrees = sign * degrees(turn),
+            forceMoveTo = false,
+        )
+        lineTo(end.x, end.y)
+    }
+
+    /** Stretches of the bar outside and inside the red zone, drawn dim under the lit part. */
+    val idleBar = Path().also { segment(0f, min(redStart, length), it) }
+    val redBar = Path().also { if (hasRedZone) segment(redStart, length, it) }
+
+    val tickFrom: List<Offset>
+    val tickTo: List<Offset>
+    val labelAt: List<Offset>
+    val labelRight: List<Boolean>
+    val labelSize = height * .0314f
 
     init {
-        val leg2FullLen = (end.x - elbow.x).coerceAtLeast(1f)
-        val dot = (-u1.x * u2.x - u1.y * u2.y).coerceIn(-.99f, .99f)
-        val interiorAngle = kotlin.math.acos(dot.toDouble()).toFloat()
-        val halfAngle = interiorAngle * .5f
-        val rawTrim = cornerRadius / kotlin.math.tan(halfAngle.toDouble()).toFloat()
-        trimDist = rawTrim.coerceAtMost(minOf(leg1FullLen * .48f, leg2FullLen * .48f))
-        val effectiveRadius = trimDist * kotlin.math.tan(halfAngle.toDouble()).toFloat()
-
-        arcStart = Offset(elbow.x - u1.x * trimDist, elbow.y - u1.y * trimDist)
-        arcEnd = Offset(elbow.x + u2.x * trimDist, elbow.y + u2.y * trimDist)
-        // Normal pointing inward from u2 = (1, 0) is (0, inwardSign).
-        arcCenter = Offset(arcEnd.x, arcEnd.y + inwardSign * effectiveRadius)
-        startAngle = atan2(arcStart.y - arcCenter.y, arcStart.x - arcCenter.x)
-        val endAngle = atan2(arcEnd.y - arcCenter.y, arcEnd.x - arcCenter.x)
-        var sweep = endAngle - startAngle
-        while (sweep > PI.toFloat()) sweep -= (2.0 * PI).toFloat()
-        while (sweep < -PI.toFloat()) sweep += (2.0 * PI).toFloat()
-        sweepAngle = sweep
-
-        seg1Len = (leg1FullLen - trimDist).coerceAtLeast(1f)
-        arcLen = (kotlin.math.abs(sweepAngle) * effectiveRadius).coerceAtLeast(1f)
-        seg2Len = (leg2FullLen - trimDist).coerceAtLeast(1f)
-        totalLength = seg1Len + arcLen + seg2Len
+        val from = ArrayList<Offset>(RS_GAUGE_TICKS + 1)
+        val to = ArrayList<Offset>(RS_GAUGE_TICKS + 1)
+        val labels = ArrayList<Offset>()
+        val right = ArrayList<Boolean>()
+        for (index in 0..RS_GAUGE_TICKS) {
+            val distance = length * index / RS_GAUGE_TICKS
+            val point = point(distance)
+            val normal = normal(distance)
+            val reach = when {
+                index % RS_GAUGE_MAJOR == 0 -> RS_GAUGE_MAJOR_REACH
+                index % (RS_GAUGE_MAJOR / 2) == 0 -> .019f
+                else -> .012f
+            }
+            from += point + normal * (bar / 2f)
+            to += point + normal * (bar / 2f + height * reach)
+            if (index % RS_GAUGE_MAJOR == 0) {
+                // Beside the bevel the figure ends where its tick points; elsewhere it sits under it.
+                val beside = normal.x < -.7f
+                labels += point + normal * (height * if (beside) .044f else .058f)
+                right += beside
+            }
+        }
+        tickFrom = from
+        tickTo = to
+        labelAt = labels
+        labelRight = right
     }
 
-    /** Point and unit inward normal at normalized fraction [f] in 0..1 along the boomerang. */
-    fun sample(f: Float): Pair<Offset, Offset> {
-        val dist = f.coerceIn(0f, 1f) * totalLength
+    val idle = shaders(Color.White, .12f)
+    val lit = shaders(Color.White, .72f)
+    val redIdle = shaders(RsRed, .38f)
+    val redLit = shaders(RsRedBright, .90f)
+
+    private fun place(x: Float, y: Float) = Offset(x, if (mirror) height - y else y)
+
+    /** Point of the bar at [position] of the scale. */
+    fun point(position: Float): Offset {
+        val distance = length - position
         return when {
-            dist <= seg1Len -> {
-                val p = Offset(start.x + u1.x * dist, start.y + u1.y * dist)
-                // Inward normal for leg1 points to the right (+x) and slightly inward.
-                val n = if (inwardSign > 0f) Offset(-u1.y, u1.x) else Offset(u1.y, -u1.x)
-                p to n
-            }
-            dist <= seg1Len + arcLen -> {
-                val t = (dist - seg1Len) / arcLen
-                val angle = startAngle + sweepAngle * t
-                val r = hypot(arcStart.x - arcCenter.x, arcStart.y - arcCenter.y)
-                val p = Offset(arcCenter.x + cos(angle) * r, arcCenter.y + sin(angle) * r)
-                val n = Offset((arcCenter.x - p.x) / r, (arcCenter.y - p.y) / r)
-                p to n
+            distance <= firstLength -> place(startX + distance, edgeY)
+            distance <= firstLength + arcLength -> {
+                val angle = (distance - firstLength) / radius
+                place(centerX + radius * sin(angle), centerY - radius * cos(angle))
             }
             else -> {
-                val d2 = dist - seg1Len - arcLen
-                val p = Offset(arcEnd.x + d2, arcEnd.y)
-                p to Offset(0f, inwardSign)
+                val along = distance - firstLength - arcLength
+                place(secondX + secondDirection.x * along, secondY + secondDirection.y * along)
             }
         }
     }
 
-    /** Builds a smooth polyline Path along [fromF]..[toF] offset laterally by [normalOffset]. */
-    fun buildPath(fromF: Float = 0f, toF: Float = 1f, normalOffset: Float = 0f, steps: Int = 48): Path {
-        val a = fromF.coerceIn(0f, 1f)
-        val b = toF.coerceIn(a, 1f)
-        return Path().apply {
-            for (i in 0..steps) {
-                val f = a + (b - a) * (i / steps.toFloat())
-                val (pt, n) = sample(f)
-                val ox = pt.x + n.x * normalOffset
-                val oy = pt.y + n.y * normalOffset
-                if (i == 0) moveTo(ox, oy) else lineTo(ox, oy)
+    /** Unit normal of the bar at [position] of the scale, pointing into the wing. */
+    fun normal(position: Float): Offset {
+        val distance = length - position
+        val normal = when {
+            distance <= firstLength -> Offset(0f, 1f)
+            distance <= firstLength + arcLength -> {
+                val angle = (distance - firstLength) / radius
+                Offset(-sin(angle), cos(angle))
             }
+            else -> secondNormal
+        }
+        return if (mirror) Offset(normal.x, -normal.y) else normal
+    }
+
+    /** Copies the bar between two positions of the scale into [into] and returns it. */
+    fun segment(from: Float, to: Float, into: Path = scratch): Path {
+        into.rewind()
+        measure.setPath(contour, false)
+        // The path is drawn from the far end towards the waist.
+        measure.getSegment(length - to.coerceIn(0f, length), length - from.coerceIn(0f, length), into, true)
+        return into
+    }
+
+    /**
+     * Fills the glow between two positions of the scale. The pieces are drawn without
+     * antialiasing so they meet without seams; the bar and the needle cover their only hard edges.
+     */
+    fun drawBand(canvas: Canvas, from: Float, to: Float, shaders: RsBandShaders, paint: ComposePaint) {
+        val start = length - to.coerceIn(0f, length)
+        val end = length - from.coerceIn(0f, length)
+        if (end <= start) return
+        val elbowStart = firstLength
+        val elbowEnd = firstLength + arcLength
+        if (start < elbowStart) {
+            paint.shader = shaders.first
+            canvas.drawPath(quad(start, min(end, elbowStart)), paint)
+        }
+        if (end > elbowStart && start < elbowEnd) {
+            val arcFrom = max(start, elbowStart)
+            val arcTo = min(end, elbowEnd)
+            val center = place(centerX, centerY)
+            paint.shader = shaders.corner
+            canvas.drawArc(
+                center.x - radius,
+                center.y - radius,
+                center.x + radius,
+                center.y + radius,
+                sign * (degrees((arcFrom - elbowStart) / radius) - 90f),
+                sign * degrees((arcTo - arcFrom) / radius),
+                true,
+                paint,
+            )
+        }
+        if (end > elbowEnd) {
+            paint.shader = shaders.second
+            canvas.drawPath(quad(max(start, elbowEnd), end), paint)
         }
     }
-}
 
-private fun DrawScope.drawRsBoomerangGauge(
-    track: BoomerangTrack,
-    railWidth: Float,
-    fraction: Float,
-    redZoneFrom: Float?,
-    majorLabels: List<Pair<Float, String>>,
-    minorDivisions: Int,
-    alpha: Float,
-) {
-    val fullPath = track.buildPath(0f, 1f)
-    val outerRim = track.buildPath(0f, 1f, normalOffset = -railWidth * .54f)
-    val innerRim = track.buildPath(0f, 1f, normalOffset = railWidth * .54f)
-
-    // 1. Metallic housing frame + dark recessed channel.
-    val chromeBrush = Brush.verticalGradient(
-        listOf(RsTitaniumBright.copy(alpha = .92f * alpha), RsTitaniumMid.copy(alpha = .75f * alpha), RsTitaniumBright.copy(alpha = .85f * alpha)),
-    )
-    drawPath(fullPath, Color(0xFF050709).copy(alpha = alpha), style = Stroke(railWidth + 6.dp.toPx(), cap = StrokeCap.Butt))
-    drawPath(fullPath, chromeBrush, style = Stroke(railWidth + 3.6.dp.toPx(), cap = StrokeCap.Butt))
-    drawPath(fullPath, Color(0xFF131820).copy(alpha = alpha), style = Stroke(railWidth, cap = StrokeCap.Butt))
-
-    // 2. Crimson RS redline zone (4.5..6 on RPM boomerang).
-    if (redZoneFrom != null) {
-        val redPath = track.buildPath(redZoneFrom, 1f)
-        val redOuter = track.buildPath(redZoneFrom, 1f, normalOffset = -railWidth * .50f)
-        val redInner = track.buildPath(redZoneFrom, 1f, normalOffset = railWidth * .50f)
-        val inRed = fraction >= redZoneFrom
-        drawPath(
-            redPath,
-            RsRed.copy(alpha = (if (inRed) .46f else .28f) * alpha),
-            style = Stroke(railWidth * .88f, cap = StrokeCap.Butt),
-        )
-        drawPath(redOuter, RsRedBright.copy(alpha = .88f * alpha), style = Stroke(1.8.dp.toPx(), cap = StrokeCap.Butt))
-        drawPath(redInner, RsRedBright.copy(alpha = .88f * alpha), style = Stroke(1.8.dp.toPx(), cap = StrokeCap.Butt))
+    /** Strip of glow between two distances from the far end of the bar. */
+    private fun quad(from: Float, to: Float): Path {
+        val a = point(length - from)
+        val b = point(length - to)
+        val c = b + normal(length - to) * glow
+        val d = a + normal(length - from) * glow
+        return scratch.apply {
+            rewind()
+            moveTo(a.x, a.y)
+            lineTo(b.x, b.y)
+            lineTo(c.x, c.y)
+            lineTo(d.x, d.y)
+            close()
+        }
     }
 
-    // 3. Active illuminated progress fill along the boomerang centerline.
-    val clamped = fraction.coerceIn(0f, 1f)
-    if (clamped > 0.005f) {
-        val safeEnd = if (redZoneFrom != null) minOf(clamped, redZoneFrom) else clamped
-        val activeNormal = track.buildPath(0f, safeEnd)
-        drawPath(
-            activeNormal,
-            Color.White.copy(alpha = .18f * alpha),
-            style = Stroke(railWidth * 1.10f, cap = StrokeCap.Butt),
-        )
-        drawPath(
-            activeNormal,
-            Brush.linearGradient(
-                listOf(Color(0xFFAAB6C4).copy(alpha = alpha), Color.White.copy(alpha = alpha)),
-                start = track.start,
-                end = track.end,
+    /** Light that is strongest on the bar and gone one [glow] into the wing. */
+    private fun shaders(color: Color, strength: Float): RsBandShaders {
+        val full = color.copy(alpha = strength)
+        val soft = color.copy(alpha = strength * .36f)
+        val clear = color.copy(alpha = 0f)
+        val linear = listOf(full, soft, clear)
+        val stops = listOf(0f, RS_GAUGE_GLOW_KNEE, 1f)
+        val first = place(startX, edgeY)
+        val second = place(secondX, secondY)
+        val inside = (radius - glow) / radius
+        return RsBandShaders(
+            first = LinearGradientShader(first, first + normal(length) * glow, linear, stops),
+            corner = RadialGradientShader(
+                place(centerX, centerY),
+                radius,
+                listOf(clear, clear, soft, full),
+                listOf(0f, inside, (radius - glow * RS_GAUGE_GLOW_KNEE) / radius, 1f),
             ),
-            style = Stroke(railWidth * .72f, cap = StrokeCap.Butt),
+            second = LinearGradientShader(second, second + normal(0f) * glow, linear, stops),
         )
-        if (redZoneFrom != null && clamped > redZoneFrom) {
-            val activeRed = track.buildPath(redZoneFrom, clamped)
-            drawPath(
-                activeRed,
-                RsRedBright.copy(alpha = .32f * alpha),
-                style = Stroke(railWidth * 1.15f, cap = StrokeCap.Butt),
-            )
-            drawPath(
-                activeRed,
-                RsRedBright.copy(alpha = alpha),
-                style = Stroke(railWidth * .76f, cap = StrokeCap.Butt),
-            )
-        }
-        // Crisp luminous tip marker at the leading edge of the bar.
-        val (tipPt, tipN) = track.sample(clamped)
-        val tipColor = if (redZoneFrom != null && clamped >= redZoneFrom) Color.White else Color.White
-        drawLine(
-            tipColor.copy(alpha = alpha),
-            Offset(tipPt.x - tipN.x * railWidth * .44f, tipPt.y - tipN.y * railWidth * .44f),
-            Offset(tipPt.x + tipN.x * railWidth * .44f, tipPt.y + tipN.y * railWidth * .44f),
-            strokeWidth = 2.6.dp.toPx(),
-            cap = StrokeCap.Round,
+    }
+}
+
+private fun degrees(radians: Float) = radians * 180f / PI.toFloat()
+
+/**
+ * Geometry of the left wing in its own pixels. Every piece derives from the wing outline: the
+ * gauges follow the frame at a constant distance, start under the clock of the header and end
+ * level with the edges of the gear plaque, and the readings share one vertical axis.
+ */
+private class RsClusterGeometry(
+    width: Float,
+    height: Float,
+    outerPx: Float,
+    tipPx: Float,
+    apexRadiusPx: Float,
+    bevelHalfPx: Float,
+    startPx: Float,
+) {
+    val wingFill = buildLeftWingPath(width, height, outerPx, tipPx, apexRadiusPx)
+    val bevelEdge = buildLeftBevelPath(height, outerPx, tipPx, apexRadiusPx)
+
+    private val midY = height / 2f
+    // Horizontal run of the bevel per vertical pixel, and the cosine of its lean.
+    private val run = (tipPx - outerPx) / midY
+    private val lean = 1f / hypot(1f, run)
+    private val edge = bevelHalfPx + height * RS_GAUGE_FRAME_GAP
+    private val plaqueHeight = height * RS_PLAQUE_HEIGHT
+
+    private val axisX = width * RS_AXIS
+    private val plaqueWidth = height * .231f
+    private val ledHeight = height * .033f
+    private val ledTop = midY - plaqueHeight / 2f - height * .014f - ledHeight
+    private val ledShift = RS_SLANT * (midY - ledTop - ledHeight / 2f)
+    private val readingTop = edge + height * .106f
+
+    val rpmGauge = gauge(startPx, outerPx, height, mirror = false, redFrom = RPM_RED_ZONE_FRACTION)
+    val speedGauge = gauge(startPx, outerPx, height, mirror = true, redFrom = null)
+
+    val plaque = slanted(axisX, midY - plaqueHeight / 2f, plaqueWidth, plaqueHeight)
+    val rhombus = slanted(
+        axisX + plaqueWidth / 2f + plaqueHeight * .30f,
+        midY - plaqueHeight * .23f,
+        plaqueHeight * .175f,
+        plaqueHeight * .46f,
+    )
+    val ledHousing = slanted(axisX + ledShift, ledTop, plaqueWidth, ledHeight)
+    val ledRadius = ledHeight * .23f
+    val ledCenters = List(RS_SHIFT_LIGHTS) { index ->
+        Offset(
+            axisX + ledShift + (index - (RS_SHIFT_LIGHTS - 1) / 2f) * plaqueWidth * .0935f,
+            ledTop + ledHeight / 2f,
         )
     }
 
-    // 4. Crisp brushed outer/inner bevel highlights.
-    drawPath(outerRim, Color.White.copy(alpha = .45f * alpha), style = Stroke(1.dp.toPx()))
-    drawPath(innerRim, Color.White.copy(alpha = .28f * alpha), style = Stroke(1.dp.toPx()))
+    val rpmZone = Rect(0f, readingTop, axisX * 2f, ledTop)
+    val gearZone = Rect(axisX - plaqueWidth / 2f, midY - plaqueHeight / 2f, axisX + plaqueWidth / 2f, midY + plaqueHeight / 2f)
+    val speedZone = Rect(0f, midY + plaqueHeight / 2f, axisX * 2f, height - readingTop)
 
-    // 5. Precision scale ticks along the boomerang channel.
-    for (i in 0..minorDivisions) {
-        val f = i / minorDivisions.toFloat()
-        val isMajor = majorLabels.any { kotlin.math.abs(it.first - f) < .02f }
-        val (pt, n) = track.sample(f)
-        val inRed = redZoneFrom != null && f >= redZoneFrom - .01f
-        val tickColor = when {
-            inRed -> RsRedBright.copy(alpha = (if (isMajor) .95f else .70f) * alpha)
-            isMajor -> Color.White.copy(alpha = .85f * alpha)
-            else -> Color.White.copy(alpha = .38f * alpha)
-        }
-        val innerEdge = railWidth * .44f
-        val outerEdge = if (isMajor) -railWidth * .14f else railWidth * .08f
-        drawLine(
-            tickColor,
-            Offset(pt.x + n.x * outerEdge, pt.y + n.y * outerEdge),
-            Offset(pt.x + n.x * innerEdge, pt.y + n.y * innerEdge),
-            strokeWidth = (if (isMajor) 1.7f else 1.0f).dp.toPx(),
-            cap = StrokeCap.Round,
-        )
-    }
+    private fun gauge(startPx: Float, outerPx: Float, height: Float, mirror: Boolean, redFrom: Float?) = RsGauge(
+        startX = startPx,
+        edgeY = edge,
+        // The contour is the upper bevel moved [edge] into the wing.
+        cornerX = outerPx + run * edge - edge / lean,
+        // Both gauges end level with the top and bottom edges of the gear plaque.
+        endY = midY - plaqueHeight / 2f,
+        run = run,
+        lean = lean,
+        height = height,
+        mirror = mirror,
+        redFrom = redFrom,
+    )
 
-    // 6. Scale labels seated neatly along the inner edge of the boomerang.
-    val labelTextSize = (railWidth * .92f).coerceIn(11.dp.toPx(), 15.dp.toPx())
-    val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        textAlign = Paint.Align.CENTER
-        textSize = labelTextSize
-        typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD_ITALIC)
-    }
-    val labelDist = railWidth * 1.32f
-    drawIntoCanvas { canvas ->
-        majorLabels.forEach { (f, text) ->
-            // Nudge the origin label slightly along the leg so the upper and lower "0" sit clearly apart.
-            val sampleF = if (f == 0f) .025f else f
-            val (pt, n) = track.sample(sampleF)
-            val inRed = redZoneFrom != null && f >= redZoneFrom - .01f
-            val reached = clamped + .01f >= f
-            labelPaint.color = when {
-                inRed -> (if (reached) RsRedBright else Color(0xFFD64552)).copy(alpha = alpha).toArgb()
-                reached -> Color.White.copy(alpha = alpha).toArgb()
-                else -> Color(0xFFB5C0CC).copy(alpha = .85f * alpha).toArgb()
-            }
-            val extraWidthShift = if (text.length >= 3 && f in .35f..0.60f) labelTextSize * .32f else 0f
-            val lx = pt.x + n.x * labelDist + extraWidthShift
-            val ly = pt.y + n.y * labelDist + labelTextSize * .35f
-            canvas.nativeCanvas.drawText(text, lx, ly, labelPaint)
+    /** Parallelogram leaning like the italic figures, centred on [centerX]. */
+    private fun slanted(centerX: Float, top: Float, width: Float, height: Float): Path {
+        val shift = RS_SLANT * height / 2f
+        return Path().apply {
+            moveTo(centerX - width / 2f + shift, top)
+            lineTo(centerX + width / 2f + shift, top)
+            lineTo(centerX + width / 2f - shift, top + height)
+            lineTo(centerX - width / 2f - shift, top + height)
+            close()
         }
     }
 }
 
-/** 10 progressive Audi RS shift-light LEDs (4 green -> 3 amber -> 3 crimson red). */
-private fun DrawScope.drawRsShiftLights(
-    startX: Float,
-    endX: Float,
-    centerY: Float,
-    rpm: Int,
+private fun Color.faded(alpha: Float) = copy(alpha = this.alpha * alpha)
+
+/** Glow, scale, bar, needle and figures of one gauge. */
+private fun DrawScope.drawRsGauge(
+    gauge: RsGauge,
+    fraction: Float,
+    labels: List<String>,
+    bandPaint: ComposePaint,
+    textPaint: Paint,
     alpha: Float,
 ) {
-    val count = 10
-    val step = (endX - startX) / (count - 1)
-    val radius = (step * .27f).coerceIn(2.6.dp.toPx(), 4.2.dp.toPx())
-    // Progressive activation starting at 2600 rpm up to 5600 rpm.
-    val activeCount = if (rpm < 2400) 0 else (((rpm - 2400) / 320f).toInt() + 1).coerceIn(0, count)
+    val reach = fraction.coerceIn(0f, 1f) * gauge.length
+    val redStart = gauge.redStart
+    val inRed = reach > redStart
 
-    for (i in 0 until count) {
-        val cx = startX + i * step
+    // 1. Light under the bar: faint over the whole scale, strong up to the reading.
+    bandPaint.alpha = alpha
+    drawIntoCanvas { canvas ->
+        gauge.drawBand(canvas, 0f, redStart, gauge.idle, bandPaint)
+        gauge.drawBand(canvas, redStart, gauge.length, gauge.redIdle, bandPaint)
+        gauge.drawBand(canvas, 0f, min(reach, redStart), gauge.lit, bandPaint)
+        gauge.drawBand(canvas, redStart, reach, gauge.redLit, bandPaint)
+    }
+
+    // 2. Fine scale hanging from the bar.
+    val minor = 1.dp.toPx()
+    val major = 1.8.dp.toPx()
+    for (index in 0..RS_GAUGE_TICKS) {
+        val position = gauge.length * index / RS_GAUGE_TICKS
+        val reached = position <= reach + .5f
+        val color = when {
+            position >= redStart - .5f -> if (reached) RsRedBright else RsRedDim.copy(alpha = .80f)
+            reached -> Color.White
+            else -> Color.White.copy(alpha = .46f)
+        }
+        drawLine(
+            color.faded(alpha),
+            gauge.tickFrom[index],
+            gauge.tickTo[index],
+            strokeWidth = if (index % (RS_GAUGE_MAJOR / 2) == 0) major else minor,
+        )
+    }
+
+    // 3. Bar: titanium at rest, lit with a halo up to the reading.
+    val bar = Stroke(gauge.bar)
+    val halo = Stroke(gauge.bar * 2.6f)
+    drawPath(gauge.idleBar, RsTitaniumMid.faded(.42f * alpha), style = bar)
+    drawPath(gauge.redBar, RsRed.faded(.62f * alpha), style = bar)
+    if (reach > 0f) {
+        val white = gauge.segment(0f, min(reach, redStart))
+        drawPath(white, Color.White.faded(.17f * alpha), style = halo)
+        drawPath(white, Color.White.faded(alpha), style = bar)
+        if (inRed) {
+            val red = gauge.segment(redStart, reach)
+            drawPath(red, RsRedBright.faded(.24f * alpha), style = halo)
+            drawPath(red, RsRedBright.faded(alpha), style = bar)
+        }
+    }
+
+    // 4. Needle on the reading: Audi red, white once the bar itself turns red.
+    val point = gauge.point(reach)
+    val normal = gauge.normal(reach)
+    // It stops where the long marks do, short of the figures beside them.
+    val from = point - normal * (gauge.bar * 1.3f)
+    val to = point + normal * (gauge.bar / 2f + size.height * RS_GAUGE_MAJOR_REACH)
+    val needle = if (inRed) Color.White else RsRedBright
+    drawLine(needle.faded(.26f * alpha), from, to, strokeWidth = 8.dp.toPx(), cap = StrokeCap.Round)
+    drawLine(needle.faded(alpha), from, to, strokeWidth = 3.dp.toPx(), cap = StrokeCap.Round)
+
+    // 5. Figures beyond the scale.
+    textPaint.textSize = gauge.labelSize
+    drawIntoCanvas { canvas ->
+        labels.forEachIndexed { index, label ->
+            val position = gauge.length * index * RS_GAUGE_MAJOR / RS_GAUGE_TICKS
+            val reached = position <= reach + .5f
+            val color = when {
+                position >= redStart - .5f -> if (reached) RsRedBright else RsRedDim
+                reached -> Color.White
+                else -> RsScaleSilver
+            }
+            val at = gauge.labelAt[index]
+            textPaint.color = color.faded(alpha).toArgb()
+            textPaint.textAlign = if (gauge.labelRight[index]) Paint.Align.RIGHT else Paint.Align.CENTER
+            canvas.nativeCanvas.drawText(label, at.x, at.y + gauge.labelSize * CAP_HEIGHT_RATIO / 2f, textPaint)
+        }
+    }
+}
+
+/** Shift lights in their housing, the gear plaque under them and the RS rhombus beside it. */
+private fun DrawScope.drawRsGearModule(geometry: RsClusterGeometry, rpm: Int, alpha: Float) {
+    drawPath(geometry.ledHousing, Color(0xFF050709).faded(alpha))
+    drawPath(geometry.ledHousing, RsTitaniumMid.faded(.38f * alpha), style = Stroke(.8.dp.toPx()))
+    // Progressive activation from 2400 rpm up to the limiter.
+    val activeCount = if (rpm < 2400) 0 else (((rpm - 2400) / 320f).toInt() + 1).coerceIn(0, RS_SHIFT_LIGHTS)
+    val radius = geometry.ledRadius
+    geometry.ledCenters.forEachIndexed { index, center ->
         val ledColor = when {
-            i < 4 -> Color(0xFF22D366)
-            i < 7 -> Color(0xFFF59E0B)
+            index < 4 -> Color(0xFF22D366)
+            index < 7 -> Color(0xFFF59E0B)
             else -> RsRedBright
         }
-        val lit = i < activeCount
-        // Dark metallic housing
-        drawCircle(Color(0xFF181E26).copy(alpha = alpha), radius * 1.25f, Offset(cx, centerY))
-        if (lit) {
-            drawCircle(ledColor.copy(alpha = .38f * alpha), radius * 2.1f, Offset(cx, centerY))
-            drawCircle(ledColor.copy(alpha = alpha), radius, Offset(cx, centerY))
-            drawCircle(Color.White.copy(alpha = .55f * alpha), radius * .36f, Offset(cx - radius * .22f, centerY - radius * .22f))
+        if (index < activeCount) {
+            drawCircle(ledColor.faded(.34f * alpha), radius * 1.7f, center)
+            drawCircle(ledColor.faded(alpha), radius, center)
+            drawCircle(
+                Color.White.faded(.55f * alpha),
+                radius * .34f,
+                Offset(center.x - radius * .24f, center.y - radius * .24f),
+            )
         } else {
-            // Subtle dim coloured lens so the shift-light strip keeps its iconic RS signature even at idle.
-            drawCircle(ledColor.copy(alpha = .28f * alpha), radius * .86f, Offset(cx, centerY))
+            // A dim coloured lens keeps the strip readable as shift lights at idle.
+            drawCircle(ledColor.faded(.30f * alpha), radius, center)
         }
     }
+
+    drawPath(
+        geometry.plaque,
+        Brush.verticalGradient(listOf(Color(0xFF281014), Color(0xFF14090B))),
+        alpha = alpha,
+    )
+    drawPath(geometry.plaque, RsRed.faded(alpha), style = Stroke(2.2.dp.toPx(), join = StrokeJoin.Round))
+    drawPath(geometry.rhombus, RsRedBright.faded(alpha))
 }

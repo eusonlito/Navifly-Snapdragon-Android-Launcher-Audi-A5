@@ -110,12 +110,21 @@ sobre negro obsidiana con micro-perforado y acentos en rojo RS (`#E21A2C`):
 - El mapa ocupa todo el alto útil bajo la cabecera y alrededor del 58 % del
   ancho central, abrazado a izquierda y derecha por dos paneles laterales en
   ángulo (`>` y `<`) con biseles metálicos de titanio cepillado.
-- El panel izquierdo combina dos barras boomerang simétricas en espejo vertical:
-  la superior muestra las RPM (0 a 6, zona roja desde 4.500 y 10 luces de
-  cambio LED progresivas encima) y la inferior la velocidad (0 a 240 km/h).
-  Cada lectura aparece en grande dentro de su propia zona de gráfica, con la
-  marcha en una placa trapezoidal con borde rojo RS y rombo carmesí en la
-  cintura central.
+- El panel izquierdo combina dos barras boomerang simétricas en espejo vertical
+  que siguen el marco a distancia constante. Las dos escalas empiezan en cero
+  en la cintura, donde las barras están más cerca una de otra, a la altura de
+  los bordes de la placa de la marcha: la de RPM (0 a 6, zona roja desde 4.500)
+  sube junto al bisel y gira bajo la cabecera; la de velocidad (0 a 240 km/h)
+  baja junto al bisel y gira sobre el borde inferior. Ambas terminan bajo el
+  reloj de la cabecera.
+- Cada barra es una pletina con el codo redondeado, de la que cuelga una escala
+  de 60 marcas finas y una luz que se desvanece hacia el interior: no tiene
+  borde interior ni esquina. La pletina y la luz se encienden hasta la lectura,
+  que señala una aguja roja (blanca dentro de la zona roja).
+- Las lecturas comparten un único eje vertical: RPM arriba, la marcha en la
+  cintura dentro de una placa inclinada con borde rojo RS y rombo carmesí, y la
+  velocidad abajo. Las 10 luces de cambio LED progresivas van en una regleta
+  sobre la placa, con su misma anchura e inclinación.
 - El panel derecho agrupa los seis valores de viaje reordenables en vertical,
   el combustible con barra segmentada inclinada en colores clásicos y los cuatro
   testigos abajo. El divisor inferior de cada fila (degradado de titanio a rojo
