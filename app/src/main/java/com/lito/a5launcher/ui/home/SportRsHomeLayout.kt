@@ -20,7 +20,6 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -81,18 +80,18 @@ private val RsRedBright = Color(0xFFFF2B3E)
 private val RsRedDim = Color(0xFFD64552)
 private val RsIce = Color(0xFFD9EDFF)
 private val RsTitaniumMid = Color(0xFF7B8794)
-private val RsUnitSilver = Color(0xFF9EA9B6)
 private val RsScaleSilver = Color(0xFFB5C0CC)
 private val RsBarTrack = Color(0xFF272D35)
 private val RsBarRedTrack = Color(0xFF6A1822)
 
 // Instrument column, from top to bottom: speed, its bar, the gear row, the bar of the RPM and
-// the RPM. Heights and lengths are fractions of the screen height.
-private const val RS_SPEED_Y = .152f
+// the RPM. Each figure is centred on the space its bar leaves. Heights and lengths are
+// fractions of the screen height.
+private const val RS_SPEED_Y = .150f
 private const val RS_SPEED_BAR_Y = .362f
 private const val RS_GEAR_Y = .497f
 private const val RS_RPM_BAR_Y = .632f
-private const val RS_RPM_Y = .822f
+private const val RS_RPM_Y = .847f
 // Gear row: a cell for neutral and for each gear, and `illustration_rs_gear`, the red circle
 // that marks the engaged one. Side of that square image; its circle is 73 % of it.
 private const val RS_GEAR_PITCH = .067f
@@ -223,9 +222,7 @@ private fun SportRsInstruments(state: HomeState, h: Dp, modifier: Modifier) {
         RsZone(geometry.speedZone, Modifier.startupOutlineAlpha(state.startupProgress)) {
             SportRsBigReading(
                 value = formatDialValue(state.speed.value, DialType.SPEED),
-                unit = "km/h",
                 valueSize = (h.value * .150f).sp,
-                unitSize = (h.value * .029f).sp,
                 highlightRed = false,
             )
         }
@@ -236,9 +233,7 @@ private fun SportRsInstruments(state: HomeState, h: Dp, modifier: Modifier) {
         RsZone(geometry.rpmZone, Modifier.startupOutlineAlpha(state.startupProgress)) {
             SportRsBigReading(
                 value = rpmValue.toString(),
-                unit = "rpm",
                 valueSize = (h.value * .112f).sp,
-                unitSize = (h.value * .029f).sp,
                 highlightRed = rpmValue >= RPM_RED_ZONE_START,
             )
         }
@@ -285,44 +280,20 @@ private fun RsZone(zone: Rect, modifier: Modifier = Modifier, content: @Composab
     )
 }
 
-/**
- * Reading of an instrument. The figure alone is centred on its place, by its capitals; the unit
- * hangs under it without taking part in that centring.
- */
+/** Reading of an instrument: the figure alone, centred on its place by its capitals. */
 @Composable
-private fun SportRsBigReading(
-    value: String,
-    unit: String,
-    valueSize: TextUnit,
-    unitSize: TextUnit,
-    highlightRed: Boolean,
-) {
-    val unitOffset = with(LocalDensity.current) {
-        (valueSize.toDp() + unitSize.toDp()) * CAP_HEIGHT_RATIO / 2f + 7.dp
-    }
-    Box(contentAlignment = Alignment.Center) {
-        Text(
-            text = value,
-            color = if (highlightRed) RsRedBright else Color.White,
-            fontSize = valueSize,
-            lineHeight = valueSize,
-            fontWeight = FontWeight.Black,
-            fontFamily = LocalHomeTokens.current.numberFamily,
-            maxLines = 1,
-            style = TightTextStyle,
-            modifier = Modifier.capHeightBounds(valueSize),
-        )
-        Text(
-            text = unit,
-            color = RsUnitSilver,
-            fontSize = unitSize,
-            lineHeight = unitSize,
-            fontWeight = FontWeight.SemiBold,
-            maxLines = 1,
-            style = TightTextStyle,
-            modifier = Modifier.offset(y = unitOffset).capHeightBounds(unitSize),
-        )
-    }
+private fun SportRsBigReading(value: String, valueSize: TextUnit, highlightRed: Boolean) {
+    Text(
+        text = value,
+        color = if (highlightRed) RsRedBright else Color.White,
+        fontSize = valueSize,
+        lineHeight = valueSize,
+        fontWeight = FontWeight.Black,
+        fontFamily = LocalHomeTokens.current.numberFamily,
+        maxLines = 1,
+        style = TightTextStyle,
+        modifier = Modifier.capHeightBounds(valueSize),
+    )
 }
 
 /**

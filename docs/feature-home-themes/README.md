@@ -129,8 +129,8 @@ mapa se dibujan en los paneles, no sobre él. De izquierda a derecha:
   marchas: encima de la barra de velocidad y debajo de la de RPM.
 - La zona roja de las RPM es un tramo rojo oscuro de la pista. Pasada la línea
   roja, ese tramo se rellena en rojo vivo y también la cifra pasa a rojo.
-- Las cifras de velocidad y de RPM van centradas en la columna, y su unidad
-  cuelga debajo sin contar para ese centrado.
+- Las cifras de velocidad y de RPM van solas, sin etiqueta de unidad, cada una
+  centrada en el hueco que deja su barra.
 - Valores (19 % del ancho): la cabecera con la hora y la temperatura exterior
   en una línea, centradas en vertical entre sí, una regla y la fecha debajo,
   centrada;
