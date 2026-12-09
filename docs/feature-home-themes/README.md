@@ -85,11 +85,12 @@ puntos de interés, Asistente IA y animación de arranque.
   de borde superior a borde inferior, sin marco, sin esquinas redondeadas y
   sin línea de separación con el carril ni con la columna.
 - La columna usa los colores del Clásico sobre negro: cifras blancas, acento
-  cian y zona roja. De arriba abajo: hora y temperatura exterior en una línea
-  con la fecha debajo; velocidad con la marcha en una placa de contorno cian
-  tan alta como sus cifras, sobre una barra de 24 segmentos (uno cada
-  10 km/h); RPM sobre otra de 24 segmentos (uno cada 250 rpm) con la zona
-  roja marcada desde 4.500; y los ocho bloques.
+  cian y zona roja. De arriba abajo: hora y temperatura exterior en una línea,
+  centradas en vertical entre sí, con la fecha debajo centrada en la columna;
+  velocidad con la marcha en una placa de contorno cian tan alta como sus
+  cifras, sobre una barra de 24 segmentos (uno cada 10 km/h); RPM sobre otra
+  de 24 segmentos (uno cada 250 rpm) con la zona roja marcada desde 4.500; y
+  los ocho bloques.
 - Cada bloque es una línea: pictograma de `BlockIcons.kt` y etiqueta a la
   izquierda y cifra a la derecha, sin unidad, para que la columna sea lo más
   estrecha posible; sólo velocidad y RPM conservan la suya. El combustible

@@ -162,7 +162,8 @@ private fun MapHeader(state: HomeState, h: Dp, modifier: Modifier) {
     val date = state.date.value
     val dateSize = (h.value * .027f).sp * (DATE_FULL_SIZE_CHARS / date.length).coerceAtMost(1f)
     Column(modifier) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
+        // Both figures are bounded by their cap height, so their capitals share one centre line.
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(
                 state.time.value,
                 color = tokens.content,
@@ -198,7 +199,7 @@ private fun MapHeader(state: HomeState, h: Dp, modifier: Modifier) {
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             style = TightTextStyle,
-            modifier = Modifier.capHeightBounds(dateSize),
+            modifier = Modifier.align(Alignment.CenterHorizontally).capHeightBounds(dateSize),
         )
     }
 }
