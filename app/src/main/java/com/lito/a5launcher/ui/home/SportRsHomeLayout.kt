@@ -648,9 +648,6 @@ private class RsDial(
     ringRadius: Float,
     height: Float,
     redFrom: Float?,
-    /** Colour of the lit stretch and of the needle that closes it. */
-    val lit: Color,
-    val needle: Color,
     labels: List<String>,
     labelPaint: Paint,
 ) {
@@ -672,7 +669,7 @@ private class RsDial(
 
     val idleGlow = glowShader(Color.White, .10f)
     val redIdleGlow = glowShader(RsRed, .20f)
-    val litGlow = glowShader(lit, .70f)
+    val litGlow = glowShader(RsIce, .70f)
     val redLitGlow = glowShader(RsRedBright, .92f)
 
     init {
@@ -759,8 +756,6 @@ private class RsInstrumentGeometry(width: Float, height: Float, labelPaint: Pain
         ringRadius = ringRadius,
         height = height,
         redFrom = null,
-        lit = RsIce,
-        needle = RsRedBright,
         labels = RsSpeedLabels,
         labelPaint = labelPaint,
     )
@@ -769,8 +764,6 @@ private class RsInstrumentGeometry(width: Float, height: Float, labelPaint: Pain
         ringRadius = ringRadius,
         height = height,
         redFrom = RPM_RED_ZONE_FRACTION,
-        lit = RsRedBright,
-        needle = Color.White,
         labels = RsRpmLabels,
         labelPaint = labelPaint,
     )
@@ -837,15 +830,15 @@ private fun DrawScope.drawRsDial(
         )
     }
 
-    // 3. Contour: titanium at rest, lit with a halo up to the reading.
+    // 3. Contour: titanium at rest, lit in cold white with a halo up to the reading.
     val bar = Stroke(dial.bar)
     val halo = Stroke(dial.bar * 2.6f)
     drawRsArc(dial, 0f, whiteEnd, RsTitaniumMid.faded(.50f * alpha), bar)
     drawRsArc(dial, redStart, 1f, RsRed.faded(.58f * alpha), bar)
     if (reach > 0f) {
         val end = min(reach, redStart)
-        drawRsArc(dial, 0f, end, dial.lit.faded(.20f * alpha), halo)
-        drawRsArc(dial, 0f, end, dial.lit.faded(alpha), bar)
+        drawRsArc(dial, 0f, end, RsIce.faded(.20f * alpha), halo)
+        drawRsArc(dial, 0f, end, RsIce.faded(alpha), bar)
         if (inRed) {
             // Past the red line the contour burns white inside its red light.
             drawRsArc(dial, redStart, reach, RsRedBright.faded(.34f * alpha), halo)
@@ -853,12 +846,12 @@ private fun DrawScope.drawRsDial(
         }
     }
 
-    // 4. Needle on the reading, as long as the long marks.
+    // 4. Red needle on the reading, as long as the long marks.
     val direction = dial.direction(reach)
     val from = dial.center + direction * (dial.radius + dial.bar * .8f)
     val to = dial.center + direction * (dial.radius - dial.bar / 2f - dial.majorReach)
-    drawLine(dial.needle.faded(.26f * alpha), from, to, strokeWidth = 8.dp.toPx(), cap = StrokeCap.Round)
-    drawLine(dial.needle.faded(alpha), from, to, strokeWidth = 3.dp.toPx(), cap = StrokeCap.Round)
+    drawLine(RsRedBright.faded(.26f * alpha), from, to, strokeWidth = 8.dp.toPx(), cap = StrokeCap.Round)
+    drawLine(RsRedBright.faded(alpha), from, to, strokeWidth = 3.dp.toPx(), cap = StrokeCap.Round)
 
     // 5. Figures beyond the contour.
     textPaint.textSize = dial.labelSize

@@ -131,10 +131,9 @@ mapa se dibujan en los paneles, no sobre él. De izquierda a derecha:
   acaban abajo a la derecha, a lo largo de 240°.
 - Cada escala es un contorno del que cuelgan 60 marcas finas hacia el aro y una
   luz que se desvanece en la misma dirección, sin borde interior; las cifras van
-  por fuera. El contorno y la luz se encienden hasta la lectura, en blanco frío
-  la velocidad y en rojo RS las RPM, y una aguja corta la señala (roja en la
-  velocidad, blanca en las RPM). Pasada la línea roja, el contorno de las RPM
-  se vuelve blanco dentro de su luz roja y la cifra pasa a rojo.
+  por fuera. El contorno y la luz se encienden hasta la lectura en blanco frío
+  en las dos esferas, y una aguja corta y roja la señala. Pasada la línea
+  roja, la luz bajo el contorno de las RPM pasa a rojo y también la cifra.
 - Valores (19 % del ancho): la cabecera con la hora y la temperatura exterior
   en una línea, centradas en vertical entre sí, una regla y la fecha debajo,
   centrada;
