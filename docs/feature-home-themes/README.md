@@ -11,7 +11,7 @@ puntos de interés, Asistente IA y animación de arranque.
 | **Facetas** | [`theme-facets.png`](../screenshots/es/theme-facets.png) | Velocidad y RPM en tarjetas en forma de L (la de RPM invertida): banda vertical coral-magenta a toda altura y la lectura en el pie, sobre un fondo de facetas en tonos del mismo azul. Los ocho bloques van en una fila inferior. |
 | **Telemetría** | [`theme-telemetry.png`](../screenshots/es/theme-telemetry.png) | Mapa enmarcado a la izquierda y fichas a la derecha: velocidad y RPM absolutas con barras segmentadas, marcha entre corchetes amarillos, cuadrícula abierta de 3×2 valores con pictograma junto a cada etiqueta, combustible y testigos. |
 | **Mapa** | [`theme-map.png`](../screenshots/es/theme-map.png) | El mapa ocupa todo el alto entre el carril de comandos de la izquierda y una única columna a la derecha con todos los valores: reloj, fecha y temperatura, velocidad con la marcha al lado, RPM, y los ocho bloques como una lista de una línea cada uno. |
-| **Sport RS** | [`theme-sport-rs.png`](../screenshots/es/theme-sport-rs.png) | Estética Audi Virtual Cockpit Performance con biseles metálicos en V que abrazan un mapa panorámico central: barras boomerang en espejo a la izquierda (RPM con *shift-lights* arriba y velocidad abajo, ambas cifras en grande con la marcha en placa roja RS en el centro) y telemetría a la derecha con separadores hasta el borde angular, combustible segmentado y testigos. |
+| **Sport RS** | [`theme-sport-rs.png`](../screenshots/es/theme-sport-rs.png) | Estética Audi Virtual Cockpit Performance sobre negro: carril de comandos vertical, dos esferas de aro luminoso con la escala por arriba (velocidad arriba, RPM abajo) y entre ambas la fila de marchas (N y 1 a 6) con un círculo rojo sobre la engranada, mapa de borde superior a inferior y, a la derecha, la hora, la fecha y la temperatura como cabecera de los valores, el combustible segmentado y los testigos. |
 | **Nácar** | — | Tema claro con variante nocturna: carril de comandos a la izquierda, velocidad en una esfera con la marcha y las RPM debajo, mapa a la derecha y los bloques en una fila inferior. |
 | **Submarino** | [`theme-submarine.png`](../screenshots/es/theme-submarine.png) | Ilustrado submarino: velocidad en una portilla de latón con base submarina, RPM en una portilla alargada con la marcha arriba, algas sobre roca, pez y burbujas. Barras superior e inferior transparentes, sólo con su contorno; combustible con barra segmentada. |
 | **Luna** | [`theme-moon.png`](../screenshots/es/theme-moon.png) | Ilustrado lunar con bordes de neón: astronauta saludando en la esfera de velocidad, platillo con alienígena y marcha en insignia en la de RPM, cohete, robot y suelo lunar apoyado en el borde inferior (dos copias en espejo que se unen en el centro), que se intuye tras la barra de valores, ligeramente translúcida. Barra superior en tres píldoras y combustible con barra segmentada. |
@@ -105,35 +105,48 @@ puntos de interés, Asistente IA y animación de arranque.
 ## Sport RS
 
 `SportRsHomeLayout` adopta la dirección de Audi Virtual Cockpit Performance
-sobre negro obsidiana con micro-perforado y acentos en rojo RS (`#E21A2C`):
+sobre negro liso, con luz blanca fría y acentos en rojo RS (`#E21A2C`). No hay
+marcos ni biseles: los paneles se separan con reglas verticales finas de
+titanio con el tramo rojo en el centro, a la altura de la fila de marchas.
+Las tres van de borde superior a borde inferior, y las dos que flanquean el
+mapa se dibujan en los paneles, no sobre él. De izquierda a derecha:
 
-- Cabecera negra continua con la misma barra de comandos estándar que Clásico.
-- El mapa ocupa todo el alto útil bajo la cabecera y alrededor del 58 % del
-  ancho central, abrazado a izquierda y derecha por dos paneles laterales en
-  ángulo (`>` y `<`) con biseles metálicos de titanio cepillado.
-- El panel izquierdo combina dos barras boomerang simétricas en espejo vertical
-  que siguen el marco a distancia constante. Las dos escalas empiezan en cero
-  en la cintura, donde las barras están más cerca una de otra, a la altura de
-  los bordes de la placa de la marcha: la de RPM (0 a 6, zona roja desde 4.500)
-  sube junto al bisel y gira bajo la cabecera; la de velocidad (0 a 240 km/h)
-  baja junto al bisel y gira sobre el borde inferior. Ambas terminan bajo el
-  reloj de la cabecera.
-- Cada barra es una pletina con el codo redondeado, de la que cuelga una escala
-  de 60 marcas finas y una luz que se desvanece hacia el interior: no tiene
-  borde interior ni esquina. La pletina y la luz se encienden hasta la lectura,
-  que señala una aguja roja (blanca dentro de la zona roja).
-- Las lecturas comparten un único eje vertical: RPM arriba, la marcha en la
-  cintura dentro de una placa inclinada con borde rojo RS y rombo carmesí, y la
-  velocidad abajo. Las 10 luces de cambio LED progresivas van en una regleta
-  sobre la placa, con su misma anchura e inclinación.
-- El panel derecho agrupa los seis valores de viaje reordenables en vertical,
-  el combustible con barra segmentada inclinada en colores clásicos y los cuatro
-  testigos abajo. El divisor inferior de cada fila (degradado de titanio a rojo
-  RS) se extiende hasta el borde izquierdo en ángulo del panel.
+- Carril de comandos vertical (5 % del ancho), como en Telemetría, separado de
+  los instrumentos por una de esas reglas. No hay
+  cabecera: el mapa ocupa de borde
+  superior a borde inferior.
+- Instrumentos (19,8 % del ancho), sobre un mismo eje: la esfera de velocidad
+  arriba (0 a 240 km/h), la fila de marchas en el centro y la esfera de RPM
+  abajo (0 a 6, zona roja desde 4.500).
+- La fila de marchas muestra siempre N y las seis marchas, atenuadas. La
+  engranada va en blanco y más grande sobre un círculo de filo rojo
+  (`illustration_rs_gear.webp`), que se desliza de una a otra al cambiar. La
+  primera casilla muestra también cualquier otra posición, como la marcha
+  atrás (R).
+- Cada esfera es un aro luminoso (`illustration_rs_ring.webp`) con la escala
+  por fuera, a distancia constante. La cifra va centrada en el aro, en
+  horizontal y en vertical, y su unidad cuelga debajo sin contar para ese
+  centrado. Las dos
+  escalas van por arriba: empiezan abajo a la izquierda, pasan sobre el aro y
+  acaban abajo a la derecha, a lo largo de 240°.
+- Cada escala es un contorno del que cuelgan 60 marcas finas hacia el aro y una
+  luz que se desvanece en la misma dirección, sin borde interior; las cifras van
+  por fuera. El contorno y la luz se encienden hasta la lectura, en blanco frío
+  la velocidad y en rojo RS las RPM, y una aguja corta la señala (roja en la
+  velocidad, blanca en las RPM). Pasada la línea roja, el contorno de las RPM
+  se vuelve blanco dentro de su luz roja y la cifra pasa a rojo.
+- Valores (19 % del ancho): la cabecera con la hora y la temperatura exterior
+  en una línea, centradas en vertical entre sí, una regla y la fecha debajo,
+  centrada;
+  los seis valores reordenables; el combustible con barra segmentada inclinada
+  en colores clásicos y los cuatro testigos. Entre líneas hay una regla que
+  pasa de titanio a rojo RS.
+- El mapa ocupa el resto, alrededor del 56 % del ancho.
 
 ## Temas ilustrados
 
-Submarino, Luna, Galaxia y Aventura usan ilustraciones. Los marcos y
+Submarino, Luna, Galaxia y Aventura usan ilustraciones, y Sport RS el aro de
+sus esferas y el círculo de la marcha. Los marcos y
 dibujos son imágenes WebP con transparencia en
 `res/drawable-nodpi/illustration_<tema>_*.webp`, generadas con IA a partir de
 las maquetas de cada tema; las escalas, cifras, fondos de esfera, estrellas,

@@ -56,7 +56,7 @@ mismo grupo (`HomeBlocks.kt`).
 ### Temas ilustrados
 
 Imágenes WebP con transparencia en `drawable-nodpi`, generadas con IA para
-Submarino, Luna, Galaxia y Aventura; se dibujan con
+Submarino, Luna, Galaxia, Aventura y Sport RS; se dibujan con
 `IllustratedImages.kt`. Los huecos de las portillas están medidos en
 `IllustratedInstruments.kt`.
 
@@ -73,6 +73,7 @@ Submarino, Luna, Galaxia y Aventura; se dibujan con
 | `illustration_galaxy_planet.webp` | Planeta de la barra superior |
 | `illustration_adv_rocket.webp`, `illustration_adv_cloud.webp`, `illustration_adv_bush.webp` | Cohete y nubes de la barra superior; arbustos de las esquinas |
 | `illustration_adv_icon_<valor>.webp` | Iconos de colores de los seis valores de Aventura |
+| `illustration_rs_ring.webp`, `illustration_rs_gear.webp` | Aro luminoso de las dos esferas de Sport RS y círculo rojo que marca la marcha engranada |
 
 ### Miniaturas de temas
 
