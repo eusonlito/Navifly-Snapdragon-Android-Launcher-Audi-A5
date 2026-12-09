@@ -46,6 +46,8 @@ import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
@@ -158,8 +160,9 @@ private fun carbonWeaveTile(tow: Int): ImageBitmap {
 }
 
 /**
- * Data-dense layout: command rail, framed map, instruments, a 3 × 2 grid of
- * values and two wide tiles for fuel and witnesses.
+ * Data-dense layout: command rail, framed map from the top edge to the bottom one, and a
+ * column with the clock, date and outside temperature as its header, the instruments, a
+ * 3 × 2 grid of values and two wide tiles for fuel and witnesses.
  */
 @Composable
 internal fun TelemetryHomeLayout(
@@ -173,7 +176,7 @@ internal fun TelemetryHomeLayout(
         val h = maxHeight
         val w = maxWidth
         val railWidth = w * .05f
-        val topHeight = h * .088f
+        val headerHeight = h * .075f
         val gap = h * .016f
         val panelWidth = w * .425f
         val viewport = remember { MapViewportSpec(cornerRadius = 6.dp) }
@@ -189,89 +192,107 @@ internal fun TelemetryHomeLayout(
                     .zIndex(3f),
             )
             Box(Modifier.padding(vertical = gap).width(1.dp).fillMaxHeight().background(tokens.divider))
-            Column(Modifier.weight(1f).fillMaxHeight().padding(start = gap, end = gap)) {
-                TelemetryTopBar(
-                    state,
-                    h,
+            Row(
+                Modifier.weight(1f).fillMaxHeight().padding(gap),
+                horizontalArrangement = Arrangement.spacedBy(gap),
+            ) {
+                Box(
                     Modifier
-                        .fillMaxWidth()
-                        .height(topHeight)
-                        .startupContentAlpha(state),
-                )
-                Box(Modifier.fillMaxWidth().height(1.dp).background(tokens.divider))
-                Box(Modifier.weight(1f).fillMaxWidth().padding(vertical = gap)) {
-                    Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(gap)) {
-                        Box(
-                            Modifier
-                                .weight(1f)
-                                .fillMaxHeight()
-                                .clip(MapShape)
-                                .border(1.dp, tokens.surfaceBorder, MapShape),
-                        ) {
-                            slots.map(Modifier.fillMaxSize(), viewport)
-                            StartupMapCover(state)
-                            // Statistics replace only the framed map.
-                            slots.mapOverlay(this, PaddingValues())
-                        }
-                        Column(
-                            Modifier.width(panelWidth).fillMaxHeight(),
-                            verticalArrangement = Arrangement.spacedBy(gap),
-                        ) {
-                            // The two value rows and the fuel/witness row are equally tall; the
-                            // instruments row is 1.5 times that, the least speed and RPM need.
-                            // The grid weight includes its inner gap so its rows match the last one.
-                            TelemetryInstruments(state, h, gap, Modifier.fillMaxWidth().weight(1.5f))
-                            TelemetryValueGrid(
-                                state,
-                                actions,
-                                h,
-                                gap,
-                                Modifier.fillMaxWidth().weight(2.1f).startupContentAlpha(state),
-                            )
-                            TelemetryWideTiles(
-                                state,
-                                actions,
-                                h,
-                                gap,
-                                Modifier.fillMaxWidth().weight(1f).startupContentAlpha(state),
-                            )
-                        }
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .clip(MapShape)
+                        .border(1.dp, tokens.surfaceBorder, MapShape),
+                ) {
+                    slots.map(Modifier.fillMaxSize(), viewport)
+                    StartupMapCover(state)
+                    // Statistics replace only the framed map.
+                    slots.mapOverlay(this, PaddingValues())
+                }
+                Column(
+                    Modifier.width(panelWidth).fillMaxHeight(),
+                    verticalArrangement = Arrangement.spacedBy(gap),
+                ) {
+                    Column(Modifier.fillMaxWidth().startupContentAlpha(state)) {
+                        TelemetryHeader(state, h, Modifier.fillMaxWidth().height(headerHeight))
+                        Box(Modifier.fillMaxWidth().height(1.dp).background(tokens.divider))
                     }
+                    // The two value rows and the fuel/witness row are equally tall; the
+                    // instruments row is 1.5 times that, the least speed and RPM need.
+                    // The grid weight includes its inner gap so its rows match the last one.
+                    TelemetryInstruments(state, h, gap, Modifier.fillMaxWidth().weight(1.5f))
+                    TelemetryValueGrid(
+                        state,
+                        actions,
+                        h,
+                        gap,
+                        Modifier.fillMaxWidth().weight(2.1f).startupContentAlpha(state),
+                    )
+                    TelemetryWideTiles(
+                        state,
+                        actions,
+                        h,
+                        gap,
+                        Modifier.fillMaxWidth().weight(1f).startupContentAlpha(state),
+                    )
                 }
             }
         }
     }
 }
 
+/** Characters of the date that fit the header at full size. */
+private const val HEADER_DATE_FULL_SIZE_CHARS = 36f
+
+/**
+ * Header of the value column: clock, date and outside temperature on one line, with a rule
+ * between them and the date centred between its two rules. Each text is bounded by its cap
+ * height, so the three share one centre line whatever their size.
+ */
 @Composable
-private fun TelemetryTopBar(state: HomeState, h: Dp, modifier: Modifier) {
+private fun TelemetryHeader(state: HomeState, h: Dp, modifier: Modifier) {
     val tokens = LocalHomeTokens.current
+    val date = state.date.value
+    val timeSize = (h.value * .05f).sp
+    val dateSize = (h.value * .042f).sp * (HEADER_DATE_FULL_SIZE_CHARS / date.length).coerceAtMost(1f)
+    val temperatureSize = (h.value * .045f).sp
+    val rule = Modifier.padding(horizontal = 16.dp).width(1.dp).height(h * .05f).background(tokens.divider)
     Row(modifier.padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(
             state.time.value,
             color = tokens.content,
-            fontSize = (h.value * .05f).sp,
+            fontSize = timeSize,
+            lineHeight = timeSize,
             fontWeight = tokens.numberWeight,
             fontFamily = tokens.numberFamily,
             maxLines = 1,
+            style = TightTextStyle,
+            modifier = Modifier.capHeightBounds(timeSize),
         )
-        Box(Modifier.padding(horizontal = 16.dp).width(1.dp).height(h * .05f).background(tokens.divider))
+        Box(rule)
         Text(
-            state.date.value,
+            date,
             color = tokens.content,
-            fontSize = (h.value * .042f).sp,
+            fontSize = dateSize,
+            lineHeight = dateSize,
             fontWeight = FontWeight.Medium,
             fontFamily = tokens.labelFamily,
+            textAlign = TextAlign.Center,
             maxLines = 1,
-            modifier = Modifier.weight(1f),
+            overflow = TextOverflow.Ellipsis,
+            style = TightTextStyle,
+            modifier = Modifier.weight(1f).capHeightBounds(dateSize),
         )
+        Box(rule)
         Text(
             formatOutsideTemperature(state.outside.value, LocalConfiguration.current.locales[0]),
             color = tokens.content,
-            fontSize = (h.value * .045f).sp,
+            fontSize = temperatureSize,
+            lineHeight = temperatureSize,
             fontWeight = FontWeight.Medium,
             fontFamily = tokens.labelFamily,
             maxLines = 1,
+            style = TightTextStyle,
+            modifier = Modifier.capHeightBounds(temperatureSize),
         )
     }
 }
