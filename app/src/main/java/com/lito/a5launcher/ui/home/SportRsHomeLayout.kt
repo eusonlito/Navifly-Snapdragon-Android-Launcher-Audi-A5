@@ -37,16 +37,10 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Canvas
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.Paint as ComposePaint
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.RadialGradientShader
-import androidx.compose.ui.graphics.Shader
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
@@ -73,13 +67,9 @@ import com.lito.a5launcher.ui.components.fuelFraction
 import com.lito.a5launcher.ui.components.fuelSegmentTone
 import com.lito.a5launcher.ui.components.fuelSegments
 import com.lito.a5launcher.ui.components.oemStartupPresentation
-import kotlin.math.PI
-import kotlin.math.abs
-import kotlin.math.cos
 import kotlin.math.min
 import kotlin.math.round
 import kotlin.math.roundToInt
-import kotlin.math.sin
 
 /** Shares of the screen width taken by the command rail, the dials and the values. */
 private const val RS_RAIL_WIDTH = .05f
@@ -93,14 +83,16 @@ private val RsIce = Color(0xFFD9EDFF)
 private val RsTitaniumMid = Color(0xFF7B8794)
 private val RsUnitSilver = Color(0xFF9EA9B6)
 private val RsScaleSilver = Color(0xFFB5C0CC)
+private val RsBarTrack = Color(0xFF272D35)
+private val RsBarRedTrack = Color(0xFF6A1822)
 
-// Instrument column. Heights and lengths are fractions of the screen height.
-private const val RS_SPEED_Y = .285f
+// Instrument column, from top to bottom: speed, its bar, the gear row, the bar of the RPM and
+// the RPM. Heights and lengths are fractions of the screen height.
+private const val RS_SPEED_Y = .152f
+private const val RS_SPEED_BAR_Y = .362f
 private const val RS_GEAR_Y = .497f
-private const val RS_RPM_Y = .779f
-// `illustration_rs_ring`: radius of its ring and half the side of the whole image.
-private const val RS_RING_RADIUS = .1397f
-private const val RS_RING_ART = .1693f
+private const val RS_RPM_BAR_Y = .632f
+private const val RS_RPM_Y = .822f
 // Gear row: a cell for neutral and for each gear, and `illustration_rs_gear`, the red circle
 // that marks the engaged one. Side of that square image; its circle is 73 % of it.
 private const val RS_GEAR_PITCH = .067f
@@ -108,21 +100,18 @@ private const val RS_GEAR_MARK = .0915f
 private const val RS_GEAR_IDLE_ALPHA = .36f
 private const val RS_GEAR_SLIDE_MS = 160
 
-// Dials. Angles in degrees, clockwise from three o'clock: both scales run over the top.
-private const val RS_DIAL_START = -210f
-private const val RS_DIAL_SWEEP = 240f
-private const val RS_DIAL_TICKS = 60
-private const val RS_DIAL_MAJOR = 10
-// From the ring to the contour of the scale.
-private const val RS_DIAL_GAP = .034f
-private const val RS_DIAL_BAR = .009f
-private const val RS_DIAL_MAJOR_REACH = .017f
-// Depth of the light under the contour, and where it has already lost most of it (0 to 1).
-private const val RS_DIAL_GLOW = .031f
-private const val RS_DIAL_GLOW_KNEE = .42f
-// Clearance between the contour and its figures.
-private const val RS_DIAL_LABEL_GAP = .012f
-private const val RS_DIAL_LABEL_SIZE = .027f
+// Bars: solid, with the scale and its figures on the side away from the gear row.
+private const val RS_BAR_HALF_WIDTH = .213f
+private const val RS_BAR_THICKNESS = .034f
+private const val RS_BAR_TICKS = 60
+private const val RS_BAR_MAJOR = 10
+// From the bar to its marks, the longest mark, and from there to the figures.
+private const val RS_BAR_TICK_GAP = .008f
+private const val RS_BAR_MAJOR_REACH = .016f
+private const val RS_BAR_LABEL_GAP = .012f
+private const val RS_BAR_LABEL_SIZE = .027f
+// How far the needle sticks out of the bar on each side.
+private const val RS_BAR_NEEDLE_REACH = .009f
 
 // Margin of the value column and of its rules, and thickness of those rules.
 private val RsValuesPadding = 16.dp
@@ -143,9 +132,9 @@ private val RsMapViewport = MapViewportSpec()
  * Sport RS (Audi Virtual Cockpit Performance) layout on plain black, from left to right:
  *
  * - The command rail, vertical, as in Telemetry.
- * - The instruments: the speed dial above, the gear row and the RPM dial below. Both
- *   dials are a luminous ring with the reading inside and the scale over its top; the row
- *   shows neutral and the six gears dimmed, with a red circle on the engaged one.
+ * - The instruments: the speed, its bar, the gear row, the bar of the RPM and the RPM. Each
+ *   bar is solid, filled in cold white up to a red needle, with its scale; the row shows
+ *   neutral and the six gears dimmed, with a red circle on the engaged one.
  * - The map, from the top edge to the bottom one, with a rule on each side.
  * - The values: the clock, the outside temperature and the date as their header, the 6
  *   reorderable values, the segmented fuel bar and the 4 witnesses.
@@ -195,12 +184,11 @@ internal fun SportRsHomeLayout(
 }
 
 /**
- * Speed dial, gear row and RPM dial on one axis. The rings and the circle of the engaged gear
- * are artwork; the scales and the readings are drawn on them.
+ * Speed, its bar, the gear row, the bar of the RPM and the RPM on one axis. The circle of the
+ * engaged gear is artwork; the bars and the readings are drawn.
  */
 @Composable
 private fun SportRsInstruments(state: HomeState, h: Dp, modifier: Modifier) {
-    val ring = ImageBitmap.imageResource(R.drawable.illustration_rs_ring)
     val gearMark = ImageBitmap.imageResource(R.drawable.illustration_rs_gear)
     val speedFraction = animatedGaugeFraction(state.speed, SPEED_DIAL_MAX_KMH, rpm = false)
     val rpmFraction = animatedGaugeFraction(state.rpm, RPM_SCALE_MAX, rpm = true)
@@ -210,7 +198,6 @@ private fun SportRsInstruments(state: HomeState, h: Dp, modifier: Modifier) {
             textAlign = Paint.Align.CENTER
         }
     }
-    val glowPaint = remember { ComposePaint().apply { isAntiAlias = false } }
     val gear = state.gear.value
     val gearCell = RsGearCells.indexOf(gear).coerceAtLeast(0)
     val markCell = animateFloatAsState(gearCell.toFloat(), tween(RS_GEAR_SLIDE_MS), label = "rsGear")
@@ -218,21 +205,17 @@ private fun SportRsInstruments(state: HomeState, h: Dp, modifier: Modifier) {
     BoxWithConstraints(modifier) {
         val widthPx = constraints.maxWidth.toFloat()
         val heightPx = constraints.maxHeight.toFloat()
-        val geometry = remember(widthPx, heightPx) { RsInstrumentGeometry(widthPx, heightPx, labelPaint) }
+        val geometry = remember(widthPx, heightPx) { RsInstrumentGeometry(widthPx, heightPx) }
 
         Spacer(
             Modifier.fillMaxSize().drawBehind {
                 val startup = state.startupProgress.value
                 val artAlpha = oemStartupPresentation(startup).dialOutlineAlpha
-                if (artAlpha > 0f) {
-                    drawArt(ring, geometry.speedRing, artAlpha)
-                    drawArt(ring, geometry.rpmRing, artAlpha)
-                    drawArt(gearMark, geometry.gearMark(markCell.value), artAlpha)
-                }
-                val dialAlpha = startup?.let { (it / .45f).coerceIn(0f, 1f) } ?: 1f
-                if (dialAlpha > 0f) {
-                    drawRsDial(geometry.speedDial, speedFraction.value, RsSpeedLabels, glowPaint, labelPaint, dialAlpha)
-                    drawRsDial(geometry.rpmDial, rpmFraction.value, RsRpmLabels, glowPaint, labelPaint, dialAlpha)
+                if (artAlpha > 0f) drawArt(gearMark, geometry.gearMark(markCell.value), artAlpha)
+                val barAlpha = startup?.let { (it / .45f).coerceIn(0f, 1f) } ?: 1f
+                if (barAlpha > 0f) {
+                    drawRsBar(geometry.speedBar, speedFraction.value, RsSpeedLabels, labelPaint, barAlpha)
+                    drawRsBar(geometry.rpmBar, rpmFraction.value, RsRpmLabels, labelPaint, barAlpha)
                 }
             },
         )
@@ -241,7 +224,7 @@ private fun SportRsInstruments(state: HomeState, h: Dp, modifier: Modifier) {
             SportRsBigReading(
                 value = formatDialValue(state.speed.value, DialType.SPEED),
                 unit = "km/h",
-                valueSize = (h.value * .108f).sp,
+                valueSize = (h.value * .150f).sp,
                 unitSize = (h.value * .029f).sp,
                 highlightRed = false,
             )
@@ -254,7 +237,7 @@ private fun SportRsInstruments(state: HomeState, h: Dp, modifier: Modifier) {
             SportRsBigReading(
                 value = rpmValue.toString(),
                 unit = "rpm",
-                valueSize = (h.value * .088f).sp,
+                valueSize = (h.value * .112f).sp,
                 unitSize = (h.value * .029f).sp,
                 highlightRed = rpmValue >= RPM_RED_ZONE_START,
             )
@@ -303,8 +286,8 @@ private fun RsZone(zone: Rect, modifier: Modifier = Modifier, content: @Composab
 }
 
 /**
- * Reading of a dial. The figure alone is centred on the ring, by its capitals; the unit hangs
- * under it without taking part in that centring.
+ * Reading of an instrument. The figure alone is centred on its place, by its capitals; the unit
+ * hangs under it without taking part in that centring.
  */
 @Composable
 private fun SportRsBigReading(
@@ -636,142 +619,75 @@ private fun SportRsFuelRow(state: HomeState, h: Dp, valueSize: TextUnit, unitSiz
     }
 }
 
-// --- Instruments: dials around their rings and readings ---
+// --- Instruments: bars and readings ---
 
 /**
- * One dial: a scale that wraps its ring at a constant distance, from the lower left over the
- * top to the lower right. Its contour carries the marks towards the ring and a light that
- * fades the same way, so it has no inner edge.
+ * One solid bar from [left] to [right], centred on [y]. Its marks and its figures go on one
+ * side: above it when [scaleSide] is -1 and below it when it is 1.
  */
-private class RsDial(
-    val center: Offset,
-    ringRadius: Float,
+private class RsBar(
+    val left: Float,
+    val right: Float,
+    val y: Float,
+    val scaleSide: Float,
     height: Float,
     redFrom: Float?,
-    labels: List<String>,
-    labelPaint: Paint,
 ) {
-    val radius = ringRadius + height * RS_DIAL_GAP
-    val bar = height * RS_DIAL_BAR
-    val majorReach = height * RS_DIAL_MAJOR_REACH
-    private val glow = height * RS_DIAL_GLOW
+    val thickness = height * RS_BAR_THICKNESS
+    val top = y - thickness / 2f
+    val needleReach = height * RS_BAR_NEEDLE_REACH
 
     /** Share of the scale where the red zone starts; beyond its end when there is none. */
     val redStart = redFrom ?: 2f
 
-    val topLeft = Offset(center.x - radius, center.y - radius)
-    val arcSize = Size(radius * 2f, radius * 2f)
-
-    val tickFrom: List<Offset>
-    val tickTo: List<Offset>
-    val labelSize = height * RS_DIAL_LABEL_SIZE
-    val labelAt: List<Offset>
-
-    val idleGlow = glowShader(Color.White, .10f)
-    val redIdleGlow = glowShader(RsRed, .20f)
-    val litGlow = glowShader(RsIce, .70f)
-    val redLitGlow = glowShader(RsRedBright, .92f)
-
-    init {
-        val from = ArrayList<Offset>(RS_DIAL_TICKS + 1)
-        val to = ArrayList<Offset>(RS_DIAL_TICKS + 1)
-        for (index in 0..RS_DIAL_TICKS) {
-            val reach = when {
-                index % RS_DIAL_MAJOR == 0 -> majorReach
-                index % (RS_DIAL_MAJOR / 2) == 0 -> majorReach * .72f
+    /** Where the marks start, clear of the bar, and how far each one reaches. */
+    val tickFrom = y + scaleSide * (thickness / 2f + height * RS_BAR_TICK_GAP)
+    val tickReach = (height * RS_BAR_MAJOR_REACH).let { majorReach ->
+        FloatArray(RS_BAR_TICKS + 1) { index ->
+            when {
+                index % RS_BAR_MAJOR == 0 -> majorReach
+                index % (RS_BAR_MAJOR / 2) == 0 -> majorReach * .72f
                 else -> majorReach * .44f
             }
-            val direction = direction(index.toFloat() / RS_DIAL_TICKS)
-            from += center + direction * (radius - bar / 2f)
-            to += center + direction * (radius - bar / 2f - reach)
-        }
-        tickFrom = from
-        tickTo = to
-
-        labelPaint.textSize = labelSize
-        val halfHeight = labelSize * CAP_HEIGHT_RATIO / 2f
-        val gap = height * RS_DIAL_LABEL_GAP
-        labelAt = labels.mapIndexed { index, label ->
-            val direction = direction(index.toFloat() / (labels.size - 1))
-            // The figure keeps the same clearance from the contour whatever its width.
-            val extent = labelPaint.measureText(label) / 2f * abs(direction.x) + halfHeight * abs(direction.y)
-            center + direction * (radius + bar / 2f + gap + extent)
         }
     }
 
-    /** Angle of the scale at [fraction] of its length. */
-    fun angle(fraction: Float) = RS_DIAL_START + RS_DIAL_SWEEP * fraction
+    val labelSize = height * RS_BAR_LABEL_SIZE
 
-    /** Sweep between two shares of the scale. */
-    fun sweep(from: Float, to: Float) = RS_DIAL_SWEEP * (to - from)
-
-    /** Unit vector from the centre towards the scale at [fraction]. */
-    fun direction(fraction: Float): Offset {
-        val radians = angle(fraction) * PI.toFloat() / 180f
-        return Offset(cos(radians), sin(radians))
+    /** Baseline of the figures, which keep the same clearance from the marks on either side. */
+    val labelBaseline = (labelSize * CAP_HEIGHT_RATIO / 2f).let { halfHeight ->
+        val gap = height * (RS_BAR_MAJOR_REACH + RS_BAR_LABEL_GAP)
+        tickFrom + scaleSide * (gap + halfHeight) + halfHeight
     }
 
-    /**
-     * Fills the light between two shares of the scale. It is drawn without antialiasing, so
-     * consecutive stretches meet without seams; the needle covers its only hard edge.
-     */
-    fun drawGlow(canvas: Canvas, from: Float, to: Float, shader: Shader, paint: ComposePaint) {
-        if (to <= from) return
-        paint.shader = shader
-        canvas.drawArc(
-            center.x - radius,
-            center.y - radius,
-            center.x + radius,
-            center.y + radius,
-            angle(from),
-            sweep(from, to),
-            true,
-            paint,
-        )
-    }
-
-    /** Light that is strongest on the contour and gone one [glow] towards the ring. */
-    private fun glowShader(color: Color, strength: Float): Shader = RadialGradientShader(
-        center,
-        radius,
-        listOf(
-            color.copy(alpha = 0f),
-            color.copy(alpha = 0f),
-            color.copy(alpha = strength * .36f),
-            color.copy(alpha = strength),
-        ),
-        listOf(0f, (radius - glow) / radius, (radius - glow * RS_DIAL_GLOW_KNEE) / radius, 1f),
-    )
+    /** Position of the scale at [fraction] of its length. */
+    fun x(fraction: Float) = left + (right - left) * fraction
 }
 
 /** Geometry of the instrument column in its own pixels. */
-private class RsInstrumentGeometry(width: Float, height: Float, labelPaint: Paint) {
+private class RsInstrumentGeometry(width: Float, height: Float) {
     private val axisX = width / 2f
-    private val ringRadius = height * RS_RING_RADIUS
-    private val speedCenter = Offset(axisX, height * RS_SPEED_Y)
-    private val rpmCenter = Offset(axisX, height * RS_RPM_Y)
+    private val barHalf = height * RS_BAR_HALF_WIDTH
 
-    val speedDial = RsDial(
-        center = speedCenter,
-        ringRadius = ringRadius,
+    val speedBar = RsBar(
+        left = axisX - barHalf,
+        right = axisX + barHalf,
+        y = height * RS_SPEED_BAR_Y,
+        scaleSide = -1f,
         height = height,
         redFrom = null,
-        labels = RsSpeedLabels,
-        labelPaint = labelPaint,
     )
-    val rpmDial = RsDial(
-        center = rpmCenter,
-        ringRadius = ringRadius,
+    val rpmBar = RsBar(
+        left = axisX - barHalf,
+        right = axisX + barHalf,
+        y = height * RS_RPM_BAR_Y,
+        scaleSide = 1f,
         height = height,
         redFrom = RPM_RED_ZONE_FRACTION,
-        labels = RsRpmLabels,
-        labelPaint = labelPaint,
     )
 
-    val speedRing = around(speedCenter, height * RS_RING_ART, height * RS_RING_ART)
-    val rpmRing = around(rpmCenter, height * RS_RING_ART, height * RS_RING_ART)
-    val speedZone = around(speedCenter, ringRadius, ringRadius)
-    val rpmZone = around(rpmCenter, ringRadius, ringRadius)
+    val speedZone = around(Offset(axisX, height * RS_SPEED_Y), axisX, height * .08f)
+    val rpmZone = around(Offset(axisX, height * RS_RPM_Y), axisX, height * .08f)
     private val gearPitch = height * RS_GEAR_PITCH
     private val gearCenter = Offset(axisX, height * RS_GEAR_Y)
     private val gearMarkHalf = height * RS_GEAR_MARK / 2f
@@ -787,34 +703,39 @@ private class RsInstrumentGeometry(width: Float, height: Float, labelPaint: Pain
 
 private fun Color.faded(alpha: Float) = copy(alpha = this.alpha * alpha)
 
-/** Light, scale, contour, needle and figures of one dial. */
-private fun DrawScope.drawRsDial(
-    dial: RsDial,
+/** Track, fill, needle, scale and figures of one bar. */
+private fun DrawScope.drawRsBar(
+    bar: RsBar,
     fraction: Float,
     labels: List<String>,
-    glowPaint: ComposePaint,
     textPaint: Paint,
     alpha: Float,
 ) {
     val reach = fraction.coerceIn(0f, 1f)
-    val redStart = dial.redStart
-    val inRed = reach > redStart
+    val redStart = bar.redStart
     val whiteEnd = min(1f, redStart)
 
-    // 1. Light under the contour: faint over the whole scale, strong up to the reading.
-    glowPaint.alpha = alpha
-    drawIntoCanvas { canvas ->
-        dial.drawGlow(canvas, 0f, whiteEnd, dial.idleGlow, glowPaint)
-        dial.drawGlow(canvas, redStart, 1f, dial.redIdleGlow, glowPaint)
-        dial.drawGlow(canvas, 0f, min(reach, redStart), dial.litGlow, glowPaint)
-        dial.drawGlow(canvas, redStart, reach, dial.redLitGlow, glowPaint)
-    }
+    // 1. Track, with its red zone, and the fill up to the reading.
+    drawRsStretch(bar, 0f, whiteEnd, RsBarTrack.faded(alpha))
+    drawRsStretch(bar, redStart, 1f, RsBarRedTrack.faded(alpha))
+    drawRsStretch(bar, 0f, min(reach, redStart), RsIce.faded(alpha))
+    drawRsStretch(bar, redStart, reach, RsRedBright.faded(alpha))
 
-    // 2. Fine scale hanging from the contour.
+    // 2. Red needle on the reading, across the bar.
+    val needle = 3.dp.toPx()
+    val needleX = bar.x(reach).coerceIn(bar.left + needle / 2f, bar.right - needle / 2f)
+    drawLine(
+        RsRedBright.faded(alpha),
+        Offset(needleX, bar.top - bar.needleReach),
+        Offset(needleX, bar.top + bar.thickness + bar.needleReach),
+        strokeWidth = needle,
+    )
+
+    // 3. Fine scale beside the bar.
     val minor = 1.dp.toPx()
     val major = 1.8.dp.toPx()
-    val step = 1f / RS_DIAL_TICKS
-    for (index in 0..RS_DIAL_TICKS) {
+    val step = 1f / RS_BAR_TICKS
+    for (index in 0..RS_BAR_TICKS) {
         val position = index * step
         val reached = position <= reach + step / 100f
         val color = when {
@@ -822,39 +743,19 @@ private fun DrawScope.drawRsDial(
             reached -> Color.White
             else -> Color.White.copy(alpha = .46f)
         }
+        val width = if (index % (RS_BAR_MAJOR / 2) == 0) major else minor
+        // The first and the last mark stay inside the ends of the bar.
+        val x = bar.x(position).coerceIn(bar.left + width / 2f, bar.right - width / 2f)
         drawLine(
             color.faded(alpha),
-            dial.tickFrom[index],
-            dial.tickTo[index],
-            strokeWidth = if (index % (RS_DIAL_MAJOR / 2) == 0) major else minor,
+            Offset(x, bar.tickFrom),
+            Offset(x, bar.tickFrom + bar.scaleSide * bar.tickReach[index]),
+            strokeWidth = width,
         )
     }
 
-    // 3. Contour: titanium at rest, lit in cold white with a halo up to the reading.
-    val bar = Stroke(dial.bar)
-    val halo = Stroke(dial.bar * 2.6f)
-    drawRsArc(dial, 0f, whiteEnd, RsTitaniumMid.faded(.50f * alpha), bar)
-    drawRsArc(dial, redStart, 1f, RsRed.faded(.58f * alpha), bar)
-    if (reach > 0f) {
-        val end = min(reach, redStart)
-        drawRsArc(dial, 0f, end, RsIce.faded(.20f * alpha), halo)
-        drawRsArc(dial, 0f, end, RsIce.faded(alpha), bar)
-        if (inRed) {
-            // Past the red line the contour burns white inside its red light.
-            drawRsArc(dial, redStart, reach, RsRedBright.faded(.34f * alpha), halo)
-            drawRsArc(dial, redStart, reach, Color.White.faded(alpha), bar)
-        }
-    }
-
-    // 4. Red needle on the reading, as long as the long marks.
-    val direction = dial.direction(reach)
-    val from = dial.center + direction * (dial.radius + dial.bar * .8f)
-    val to = dial.center + direction * (dial.radius - dial.bar / 2f - dial.majorReach)
-    drawLine(RsRedBright.faded(.26f * alpha), from, to, strokeWidth = 8.dp.toPx(), cap = StrokeCap.Round)
-    drawLine(RsRedBright.faded(alpha), from, to, strokeWidth = 3.dp.toPx(), cap = StrokeCap.Round)
-
-    // 5. Figures beyond the contour.
-    textPaint.textSize = dial.labelSize
+    // 4. Figures beyond the marks.
+    textPaint.textSize = bar.labelSize
     drawIntoCanvas { canvas ->
         labels.forEachIndexed { index, label ->
             val position = index.toFloat() / (labels.size - 1)
@@ -864,23 +765,15 @@ private fun DrawScope.drawRsDial(
                 reached -> Color.White
                 else -> RsScaleSilver
             }
-            val at = dial.labelAt[index]
             textPaint.color = color.faded(alpha).toArgb()
-            canvas.nativeCanvas.drawText(label, at.x, at.y + dial.labelSize * CAP_HEIGHT_RATIO / 2f, textPaint)
+            canvas.nativeCanvas.drawText(label, bar.x(position), bar.labelBaseline, textPaint)
         }
     }
 }
 
-/** Stretch of the contour of [dial] between two shares of its scale. */
-private fun DrawScope.drawRsArc(dial: RsDial, from: Float, to: Float, color: Color, style: Stroke) {
+/** Solid stretch of [bar] between two shares of its scale. */
+private fun DrawScope.drawRsStretch(bar: RsBar, from: Float, to: Float, color: Color) {
     if (to <= from) return
-    drawArc(
-        color = color,
-        startAngle = dial.angle(from),
-        sweepAngle = dial.sweep(from, to),
-        useCenter = false,
-        topLeft = dial.topLeft,
-        size = dial.arcSize,
-        style = style,
-    )
+    val start = bar.x(from)
+    drawRect(color, Offset(start, bar.top), Size(bar.x(to) - start, bar.thickness))
 }

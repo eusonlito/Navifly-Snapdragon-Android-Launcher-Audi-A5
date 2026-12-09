@@ -73,7 +73,7 @@ Submarino, Luna, Galaxia, Aventura y Sport RS; se dibujan con
 | `illustration_galaxy_planet.webp` | Planeta de la barra superior |
 | `illustration_adv_rocket.webp`, `illustration_adv_cloud.webp`, `illustration_adv_bush.webp` | Cohete y nubes de la barra superior; arbustos de las esquinas |
 | `illustration_adv_icon_<valor>.webp` | Iconos de colores de los seis valores de Aventura |
-| `illustration_rs_ring.webp`, `illustration_rs_gear.webp` | Aro luminoso de las dos esferas de Sport RS y círculo rojo que marca la marcha engranada |
+| `illustration_rs_gear.webp` | Círculo rojo que marca la marcha engranada en Sport RS |
 
 ### Miniaturas de temas
 
