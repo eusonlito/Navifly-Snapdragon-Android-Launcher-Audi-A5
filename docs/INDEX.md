@@ -45,7 +45,7 @@ La implementación activa es MapLibre Native 13.8.0 con OpenFreeMap.
 | Documento | Contenido | Estado |
 |---|---|---|
 | [Telemetría](feature-telemetry/README.md) | Eventos CAN, fuentes y cálculos | Vigente |
-| [Telemetría nativa](feature-native-telemetry/README.md) | Firmware, EventCenter, protocolo MCU y viabilidad | En investigación |
+| [Telemetría nativa](feature-native-telemetry/README.md) | Firmware OTA, EventCenter, protocolo MCU, reemplazabilidad y actualización | En investigación |
 | [Inicio del dispositivo](feature-boot/README.md) | Boot animation y boot logo | Referencia |
 
 ## Asistente de voz

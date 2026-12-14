@@ -12,6 +12,9 @@ lo reproduce; media cuando sólo lo consume Panel.
 | Auto-park | `b[5] & 0x02` | Alta |
 | Tecla P | `b[5] & 0x04` | Alta |
 | Freno de mano | `b[5] & 0x08` | Alta |
+| Luces de cruce *(nov 2026)* | `b[5] & 0x10` | Alta (código) |
+| Luces largas *(nov 2026)* | `b[5] & 0x20` | Alta (código) |
+| Largas automáticas *(nov 2026)* | `b[5] & 0x40` | Alta (código) |
 | Cinturón | `b[6] & 0x01` | Alta |
 | Tipo de marcha | `(b[6] >> 1) & 0x03` | Alta |
 | Intermitente izquierdo | `b[6] & 0x08` | Alta |
@@ -171,3 +174,19 @@ El conductor confirma además que el crucero se activó durante la captura
 `19`, PDC/marcha atrás (`14`, `15`, `16`) y `00/11/01`. Los campos constantes
 de las 111 tramas `19` tampoco cambiaron. Con el protocolo seleccionado, el
 estado y la velocidad configurada del crucero no llegan a EventCenter.
+
+## Ampliación confirmada en `update14_HdBT.zip` (19-11-2026)
+
+El análisis estático de `EventCenter.apk` (`1.0-2026-11-18:17-47`, detalle en
+[FIRMWARE-2026-11-19-GT7H-HDBT.md](FIRMWARE-2026-11-19-GT7H-HDBT.md)) confirma
+compatibilidad 100 % de `IEventService`/`ICallbackfn` (`setDashBoardCallback`
+txn `120`, `getGearType` txn `154`) y documenta canales adicionales ya públicos:
+
+- **`00/A1/10` (`msg 91`):** añade en `b[5]` los bits de cruce (`0x10`), largas
+  (`0x20`) y largas automáticas (`0x40`).
+- **`00/A1/17` (ruleta MMI y teclas de volante):** con `a5-launcher` en primer
+  plano, `EventCenter` inyecta `KeyEvent` estándar para la ruleta/joystick
+  (`19..23`, `61`/`TAB` horario, `19`/`DPAD_UP` antihorario) y emite
+  `ZXW_CAN_KEY_EVT` (`ZXW_CAN_KEY_EVT_EXTRA`) para botones físicos.
+- **`00/A1/1C` y `00/A1/1E` (climatización delantera y trasera):** se difunden
+  en crudo mediante `ZXW_ACTION_SEND_MCU_DATA_FROM_EVENTCENTER` (`"data"`).

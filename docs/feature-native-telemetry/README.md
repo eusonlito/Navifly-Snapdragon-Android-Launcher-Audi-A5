@@ -40,6 +40,8 @@ comportamiento del launcher.
 - [Protocolo](PROTOCOL.md): tramas y campos confirmados.
 - [Viabilidad](FEASIBILITY.md): alternativas, riesgos y decisión recomendada.
 - [Cola](QUEUE.md): preguntas pendientes y capturas necesarias.
+- [Evaluación 2026-11-07](FIRMWARE-2026-11-07.md): diagnóstico estático del firmware en dispositivo.
+- [Análisis OTA `update14_HdBT.zip` (2026-11-19)](FIRMWARE-2026-11-19-GT7H-HDBT.md): particiones, aviso de compatibilidad `GT7H-CAR`/`HdBT` vs `GT7HPro-CAR`, reemplazabilidad de Android, diff de `EventCenter`, eventos MMI aprovechables y guía de actualización conservando datos.
 - [Catálogo](APPS.md): las 28 aplicaciones y sus fichas individuales
   (`APP-<paquete>.md`; `tools/firmware-analysis` las regenera y comprueba).
 

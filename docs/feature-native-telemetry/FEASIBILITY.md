@@ -16,6 +16,15 @@ normalice o descubra únicamente la telemetría integrable en el launcher.
 | Servicio propio junto a EventCenter | Puerto exclusivo/contención | Alto | Sólo laboratorio para datos ausentes |
 | Reemplazo de sistema | UART + permisos de plataforma | Muy alto | Descartado para el producto |
 
+El análisis del paquete OTA completo [`update14_HdBT.zip`](FIRMWARE-2026-11-19-GT7H-HDBT.md)
+confirma esta conclusión también a nivel de sistema operativo: el reemplazo
+total (kernel `4.19.157` + `vendor` Android 11) es inviable por drivers/HALs
+propietarios (`zxw_io`, `lt9211c`, `pr2000k`, `vendor.fibo.multicamera@1.0`),
+una GSI AOSP 14 sobre `vendor` stock exige portar `EventCenter`/daemons OEM con
+alto riesgo de regresiones, y la vía recomendada es mantener Android 14 stock
+limpio/endurecido (retirando bloatware y `remote_adb`/`frpc`) con `a5-launcher`
+consumiendo los canales ya públicos de `EventCenter`.
+
 ## Qué podemos obtener ya
 
 Velocidad, RPM, combustible, temperatura exterior, odómetro, luces, cinturón,
