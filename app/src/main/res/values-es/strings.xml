@@ -376,8 +376,6 @@
     <string name="functional_logs_context_rear_sensors">Sensores Traseros</string>
     <string name="functional_logs_context_has_obstacle">Obstáculo</string>
     <string name="functional_logs_context_steering_steps">Pasos de Volante</string>
-    <string name="pdc_mode_reverse">MARCHA ATRÁS</string>
-    <string name="pdc_mode_active">PDC</string>
     <string name="pdc_front_label">Delantero</string>
     <string name="pdc_rear_label">Trasero</string>
     <string name="pdc_clear">Libre</string>
@@ -390,10 +388,6 @@
     <string name="climate_badge_rear_defrost">LUNETA</string>
     <string name="climate_badge_recirc">RECIRC</string>
     <string name="climate_badge_off">OFF</string>
-    <string name="climate_airflow_up">Arriba</string>
-    <string name="climate_airflow_front">De frente</string>
-    <string name="climate_airflow_down">Abajo</string>
-    <string name="climate_airflow_all">Todas las salidas</string>
     <string name="climate_close_description">Cerrar panel de climatización</string>
     <string name="functional_logs_value_true">Sí</string>
     <string name="functional_logs_value_false">No</string>

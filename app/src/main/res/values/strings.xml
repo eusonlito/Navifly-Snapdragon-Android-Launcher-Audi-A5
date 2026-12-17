@@ -377,8 +377,6 @@
     <string name="functional_logs_context_rear_sensors">Rear Sensors</string>
     <string name="functional_logs_context_has_obstacle">Obstacle</string>
     <string name="functional_logs_context_steering_steps">Steering Steps</string>
-    <string name="pdc_mode_reverse">REVERSE</string>
-    <string name="pdc_mode_active">PDC</string>
     <string name="pdc_front_label">Front</string>
     <string name="pdc_rear_label">Rear</string>
     <string name="pdc_clear">Clear</string>
@@ -391,10 +389,6 @@
     <string name="climate_badge_rear_defrost">REAR</string>
     <string name="climate_badge_recirc">RECIRC</string>
     <string name="climate_badge_off">OFF</string>
-    <string name="climate_airflow_up">Windshield</string>
-    <string name="climate_airflow_front">Face</string>
-    <string name="climate_airflow_down">Feet</string>
-    <string name="climate_airflow_all">All vents</string>
     <string name="climate_close_description">Close climate panel</string>
     <string name="functional_logs_value_true">Yes</string>
     <string name="functional_logs_value_false">No</string>

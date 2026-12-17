@@ -24,7 +24,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -43,9 +42,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -58,7 +55,6 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lito.a5launcher.R
@@ -67,19 +63,20 @@ import com.lito.a5launcher.model.ClimateTemperature
 import com.lito.a5launcher.model.VehicleClimateState
 import com.lito.a5launcher.ui.home.LocalHomeTokens
 import com.lito.a5launcher.ui.home.TightTextStyle
-import java.util.Locale
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
 import kotlinx.coroutines.delay
 
 internal const val CLIMATE_PANEL_AUTO_HIDE_MS = 5_000L
 private const val MAX_FAN_SEGMENTS = 12
 private const val CABIN_ASPECT_RATIO = 817f / 590f
 
-private val StageDeepBg = Color(0xFF07090E)
-private val StageCenterBg = Color(0xFF0D121B)
-private val StageBorder = Color(0x2EFFFFFF)
-private val ClimateIceBlue = Color(0xFF38E1FF)
-private val ClimateCoolBlue = Color(0xFF56C8FF)
-private val ClimateWarmAmber = Color(0xFFFF8A4C)
+private val StageDeepBg = Color(0xFF04070D)
+private val StageCenterBg = Color(0xFF0A1420)
+private val ClimateIceBlue = Color(0xFF2EE8FF)
+private val ClimateCoolBlue = Color(0xFF38D4FF)
+private val ClimateWarmAmber = Color(0xFFFF9248)
 private val ClimateHotCoral = Color(0xFFFF5942)
 
 internal fun climateAccentColor(temperature: ClimateTemperature?, powerOn: Boolean): Color {
@@ -172,7 +169,14 @@ internal fun ClimateMapPanel(
             .padding(horizontal = 16.dp, vertical = 12.dp),
     ) {
         val compact = maxWidth < 560.dp || maxHeight < 290.dp
-        val cardShape = RoundedCornerShape(20.dp)
+        val cardShape = RoundedCornerShape(22.dp)
+        val borderBrush = Brush.linearGradient(
+            colors = listOf(
+                accent.copy(alpha = if (climate.powerOn) .72f else .28f),
+                accent.copy(alpha = if (climate.powerOn) .22f else .12f),
+                accent.copy(alpha = if (climate.powerOn) .60f else .24f),
+            ),
+        )
 
         Box(
             modifier = Modifier
@@ -184,108 +188,120 @@ internal fun ClimateMapPanel(
                     ),
                 )
                 .drawBehind {
-                    // Subtle temperature-reactive ambient aura behind the left readout & cabin vents.
-                    drawCircle(
-                        brush = Brush.radialGradient(
-                            colors = listOf(
-                                accent.copy(alpha = if (climate.powerOn) .18f else .06f),
-                                Color.Transparent,
-                            ),
-                            center = Offset(size.width * .26f, size.height * .46f),
-                            radius = size.minDimension * .62f,
-                        ),
-                        radius = size.minDimension * .62f,
-                        center = Offset(size.width * .26f, size.height * .46f),
-                    )
+                    drawClimateStageAtmosphere(accent = accent, powerOn = climate.powerOn)
                 }
-                .border(1.dp, StageBorder, cardShape)
-                .padding(horizontal = if (compact) 16.dp else 26.dp, vertical = if (compact) 12.dp else 18.dp),
+                .border(1.25.dp, borderBrush, cardShape)
+                .padding(horizontal = if (compact) 16.dp else 28.dp, vertical = if (compact) 12.dp else 18.dp),
         ) {
-            // Main 2-column Audi HMI stage + clean bottom status dock
-            Column(Modifier.fillMaxSize()) {
-                Row(
+            Row(
+                modifier = Modifier.fillMaxSize(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(if (compact) 12.dp else 20.dp),
+            ) {
+                // Left block (44%): centered temperature, glowing divider, pill fan bar, large fan speed + AUTO below
+                Column(
                     modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(if (compact) 12.dp else 22.dp),
+                        .weight(.44f)
+                        .fillMaxHeight(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
                 ) {
-                    // Left: Sculptural Temperature Hero + Fan Velocity
-                    Column(
+                    val tempText = if (!climate.powerOn) {
+                        stringResource(R.string.climate_badge_off)
+                    } else {
+                        temperature?.format(locale) ?: "—"
+                    }
+                    Text(
+                        text = tempText,
+                        color = if (climate.powerOn) Color.White else Color.White.copy(alpha = .45f),
+                        fontSize = if (compact) 56.sp else 78.sp,
+                        lineHeight = if (compact) 56.sp else 78.sp,
+                        fontWeight = FontWeight.Medium,
+                        fontFamily = tokens.numberFamily,
+                        style = TightTextStyle,
+                        maxLines = 1,
+                    )
+
+                    Spacer(Modifier.height(if (compact) 12.dp else 18.dp))
+
+                    // Luminous tapered divider under temperature
+                    Box(
                         modifier = Modifier
-                            .weight(.40f)
-                            .fillMaxHeight(),
-                        horizontalAlignment = Alignment.Start,
-                        verticalArrangement = Arrangement.Center,
+                            .fillMaxWidth(.72f)
+                            .height(2.dp)
+                            .background(
+                                Brush.horizontalGradient(
+                                    colors = listOf(
+                                        Color.Transparent,
+                                        accent.copy(alpha = if (climate.powerOn) .85f else .25f),
+                                        Color.Transparent,
+                                    ),
+                                ),
+                            ),
+                    )
+
+                    Spacer(Modifier.height(if (compact) 16.dp else 24.dp))
+
+                    // Pill-enclosed 12-segment skewed velocity bar
+                    FanSpeedCapsuleBar(
+                        level = if (climate.powerOn) fanSpeed else 0,
+                        accentColor = accent,
+                        modifier = Modifier
+                            .fillMaxWidth(.88f)
+                            .height(if (compact) 28.dp else 36.dp),
+                    )
+
+                    Spacer(Modifier.height(if (compact) 14.dp else 20.dp))
+
+                    // Large fan icon, speed number and AUTO pill centered below the bar
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(if (compact) 12.dp else 16.dp),
                     ) {
-                        val tempText = if (!climate.powerOn) {
-                            stringResource(R.string.climate_badge_off)
-                        } else {
-                            temperature?.format(locale) ?: "—"
-                        }
+                        ClimateFanBadge(
+                            color = if (climate.powerOn) accent else Color.White.copy(alpha = .32f),
+                            active = climate.powerOn,
+                            modifier = Modifier.size(if (compact) 36.dp else 44.dp),
+                        )
+
                         Text(
-                            text = tempText,
+                            text = when {
+                                !climate.powerOn -> "0"
+                                fanAuto && fanSpeed == 0 -> stringResource(R.string.climate_badge_auto)
+                                else -> fanSpeed.toString()
+                            },
                             color = if (climate.powerOn) Color.White else Color.White.copy(alpha = .45f),
-                            fontSize = if (compact) 54.sp else 74.sp,
-                            lineHeight = if (compact) 54.sp else 74.sp,
-                            fontWeight = FontWeight.Medium,
+                            fontSize = if (compact) 32.sp else 40.sp,
+                            lineHeight = if (compact) 32.sp else 40.sp,
+                            fontWeight = FontWeight.SemiBold,
                             fontFamily = tokens.numberFamily,
                             style = TightTextStyle,
                             maxLines = 1,
                         )
 
-                        Spacer(Modifier.height(if (compact) 14.dp else 22.dp))
-
-                        // Fan velocity cluster
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            ClimateFanGlyph(
-                                color = if (climate.powerOn) accent else Color.White.copy(alpha = .32f),
-                                modifier = Modifier.size(if (compact) 20.dp else 24.dp),
+                        if (fanAuto && fanSpeed > 0) {
+                            ClimateModePill(
+                                label = stringResource(R.string.climate_badge_auto),
+                                accent = accent,
+                                highlighted = true,
+                                compact = compact,
                             )
-                            Text(
-                                text = when {
-                                    !climate.powerOn -> "0"
-                                    fanAuto && fanSpeed == 0 -> stringResource(R.string.climate_badge_auto)
-                                    else -> fanSpeed.toString()
-                                },
-                                color = if (climate.powerOn) Color.White else Color.White.copy(alpha = .42f),
-                                fontSize = if (compact) 20.sp else 24.sp,
-                                lineHeight = if (compact) 20.sp else 24.sp,
-                                fontWeight = FontWeight.Medium,
-                                fontFamily = tokens.numberFamily,
-                                style = TightTextStyle,
-                                maxLines = 1,
-                            )
-                            if (fanAuto && fanSpeed > 0) {
-                                ClimateStatusChip(
-                                    label = stringResource(R.string.climate_badge_auto),
-                                    accent = accent,
-                                    highlighted = true,
-                                )
-                            }
                         }
-
-                        Spacer(Modifier.height(10.dp))
-
-                        FanSpeedBar(
-                            level = if (climate.powerOn) fanSpeed else 0,
-                            accentColor = accent,
-                            inactiveColor = Color.White.copy(alpha = .12f),
-                            modifier = Modifier
-                                .fillMaxWidth(.92f)
-                                .height(if (compact) 16.dp else 22.dp),
-                        )
                     }
+                }
 
-                    // Right: Audi A5 Cabin Cutaway + Live Volumetric Airflow Streams
+                // Right block (56%): cabin cutaway with luminous airflow + centered mode pills underneath
+                Column(
+                    modifier = Modifier
+                        .weight(.56f)
+                        .fillMaxHeight(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
                     BoxWithConstraints(
                         modifier = Modifier
-                            .weight(.62f)
-                            .fillMaxHeight()
-                            .padding(end = 6.dp),
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .padding(top = 6.dp, end = 6.dp),
                         contentAlignment = Alignment.Center,
                     ) {
                         val fitWidth = minOf(maxWidth, maxHeight * CABIN_ASPECT_RATIO)
@@ -297,38 +313,111 @@ internal fun ClimateMapPanel(
                             modifier = Modifier.size(width = fitWidth, height = fitHeight),
                         )
                     }
+
+                    Spacer(Modifier.height(if (compact) 6.dp else 10.dp))
+
+                    // Subtle glowing floor accent line separating the cabin from the mode pills
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(.86f)
+                            .height(1.dp)
+                            .background(
+                                Brush.horizontalGradient(
+                                    colors = listOf(
+                                        Color.Transparent,
+                                        accent.copy(alpha = if (climate.powerOn) .52f else .16f),
+                                        Color.Transparent,
+                                    ),
+                                ),
+                            ),
+                    )
+
+                    Spacer(Modifier.height(if (compact) 8.dp else 12.dp))
+
+                    // Active climate mode pills centered under the right block (50% centered feel)
+                    ClimateRightModeStrip(
+                        climate = climate,
+                        accent = accent,
+                        compact = compact,
+                    )
                 }
-
-                Spacer(Modifier.height(if (compact) 8.dp else 12.dp))
-
-                // Sleek Audi MMI bottom dock: active airflow caption + active mode indicators
-                ClimateBottomDock(
-                    climate = climate,
-                    airflow = airflow,
-                    accent = accent,
-                )
             }
 
             // Quiet circular dismiss control floating top-right
             Box(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
-                    .size(32.dp)
+                    .size(34.dp)
                     .clip(CircleShape)
-                    .background(Color.White.copy(alpha = .07f))
-                    .border(1.dp, Color.White.copy(alpha = .14f), CircleShape)
+                    .background(Color.White.copy(alpha = .06f))
+                    .border(1.dp, accent.copy(alpha = .38f), CircleShape)
                     .clickable(onClick = onClose),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
                     imageVector = Icons.Default.Close,
                     contentDescription = stringResource(R.string.climate_close_description),
-                    tint = Color.White.copy(alpha = .72f),
+                    tint = Color.White.copy(alpha = .85f),
                     modifier = Modifier.size(16.dp),
                 )
             }
         }
     }
+}
+
+private fun DrawScope.drawClimateStageAtmosphere(accent: Color, powerOn: Boolean) {
+    val alphaScale = if (powerOn) 1f else .30f
+    // Upper-left luminous ambient wash
+    drawCircle(
+        brush = Brush.radialGradient(
+            colors = listOf(accent.copy(alpha = .22f * alphaScale), Color.Transparent),
+            center = Offset(size.width * .12f, size.height * .08f),
+            radius = size.maxDimension * .46f,
+        ),
+        radius = size.maxDimension * .46f,
+        center = Offset(size.width * .12f, size.height * .08f),
+    )
+    // Lower-right subtle cabin backlight glow
+    drawCircle(
+        brush = Brush.radialGradient(
+            colors = listOf(accent.copy(alpha = .16f * alphaScale), Color.Transparent),
+            center = Offset(size.width * .82f, size.height * .72f),
+            radius = size.maxDimension * .40f,
+        ),
+        radius = size.maxDimension * .40f,
+        center = Offset(size.width * .82f, size.height * .72f),
+    )
+    // Upper sweeping cyan horizon curve
+    val topSweep = Path().apply {
+        moveTo(0f, size.height * .24f)
+        quadraticTo(size.width * .28f, size.height * .16f, size.width * .56f, 0f)
+    }
+    drawPath(
+        path = topSweep,
+        brush = Brush.horizontalGradient(
+            colors = listOf(
+                accent.copy(alpha = .05f * alphaScale),
+                accent.copy(alpha = .48f * alphaScale),
+                Color.Transparent,
+            ),
+            endX = size.width * .56f,
+        ),
+        style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round),
+    )
+    // Subtle lower-right sweeping rim light
+    val bottomSweep = Path().apply {
+        moveTo(size.width * .52f, size.height)
+        quadraticTo(size.width * .86f, size.height * .94f, size.width, size.height * .62f)
+    }
+    drawPath(
+        path = bottomSweep,
+        brush = Brush.linearGradient(
+            colors = listOf(Color.Transparent, accent.copy(alpha = .40f * alphaScale), Color.Transparent),
+            start = Offset(size.width * .52f, size.height),
+            end = Offset(size.width, size.height * .62f),
+        ),
+        style = Stroke(width = 1.6.dp.toPx(), cap = StrokeCap.Round),
+    )
 }
 
 @Composable
@@ -339,11 +428,26 @@ private fun CabinAirflowStage(
     modifier: Modifier = Modifier,
 ) {
     Box(modifier = modifier, contentAlignment = Alignment.Center) {
+        // Subtle cyan rim backlight behind the driver & seat
+        Canvas(Modifier.fillMaxSize()) {
+            if (powerOn) {
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(accent.copy(alpha = .15f), Color.Transparent),
+                        center = Offset(size.width * .62f, size.height * .48f),
+                        radius = size.minDimension * .55f,
+                    ),
+                    radius = size.minDimension * .55f,
+                    center = Offset(size.width * .62f, size.height * .48f),
+                )
+            }
+        }
+
         Image(
             painter = painterResource(R.drawable.audi_a5_climate_cabin),
             contentDescription = null,
             contentScale = ContentScale.Fit,
-            alpha = if (powerOn) .96f else .42f,
+            alpha = if (powerOn) .95f else .40f,
             modifier = Modifier.fillMaxSize(),
         )
 
@@ -355,11 +459,9 @@ private fun CabinAirflowStage(
             val showUp = powerOn && (airflow.up || (airflow.auto && !airflow.front && !airflow.down))
             val showFront = powerOn && (airflow.front || (airflow.auto && !airflow.up && !airflow.down))
             val showDown = powerOn && (airflow.down || (airflow.auto && !airflow.up && !airflow.front))
+            val hintColor = Color.White.copy(alpha = if (powerOn) .07f else .03f)
 
-            // Subtle inactive vent hints when power is on so inactive paths feel intentional
-            val hintColor = Color.White.copy(alpha = if (powerOn) .08f else .04f)
-
-            // 1. Arriba (defroster along inner raked windshield)
+            // 1. Arriba (windshield defroster)
             drawAirflowRibbon(
                 start = pt(.20f, .36f),
                 control = pt(.31f, .24f),
@@ -372,13 +474,13 @@ private fun CabinAirflowStage(
                     start = pt(.24f, .37f),
                     control = pt(.36f, .27f),
                     end = pt(.52f, .19f),
-                    color = accent.copy(alpha = .78f),
+                    color = accent.copy(alpha = .82f),
                     active = true,
                     scale = .82f,
                 )
             }
 
-            // 2. De frente (center dash vent across steering wheel toward chest/face)
+            // 2. De frente (center dash vent toward driver)
             drawAirflowRibbon(
                 start = pt(.28f, .44f),
                 control = pt(.45f, .41f),
@@ -391,13 +493,13 @@ private fun CabinAirflowStage(
                     start = pt(.28f, .48f),
                     control = pt(.45f, .46f),
                     end = pt(.62f, .42f),
-                    color = accent.copy(alpha = .78f),
+                    color = accent.copy(alpha = .82f),
                     active = true,
                     scale = .82f,
                 )
             }
 
-            // 3. Abajo (under-dash footwell vent down toward pedals/feet)
+            // 3. Abajo (footwell vent toward pedals)
             drawAirflowRibbon(
                 start = pt(.23f, .64f),
                 control = pt(.27f, .74f),
@@ -410,7 +512,7 @@ private fun CabinAirflowStage(
                     start = pt(.27f, .63f),
                     control = pt(.33f, .71f),
                     end = pt(.34f, .81f),
-                    color = accent.copy(alpha = .78f),
+                    color = accent.copy(alpha = .82f),
                     active = true,
                     scale = .82f,
                 )
@@ -431,23 +533,21 @@ private fun DrawScope.drawAirflowRibbon(
         moveTo(start.x, start.y)
         quadraticTo(control.x, control.y, end.x, end.y)
     }
-    val coreWidth = (3.0.dp.toPx() * scale).coerceAtLeast(1.6.dp.toPx())
+    val coreWidth = (2.9.dp.toPx() * scale).coerceAtLeast(1.6.dp.toPx())
     if (active) {
-        // Outer luminous bloom
         drawPath(
             path = path,
             brush = Brush.linearGradient(
-                colors = listOf(color.copy(alpha = .08f), color.copy(alpha = .36f), color.copy(alpha = .45f)),
+                colors = listOf(color.copy(alpha = .08f), color.copy(alpha = .40f), color.copy(alpha = .50f)),
                 start = start,
                 end = end,
             ),
-            style = Stroke(width = coreWidth * 3.8f, cap = StrokeCap.Round, join = StrokeJoin.Round),
+            style = Stroke(width = coreWidth * 4.0f, cap = StrokeCap.Round, join = StrokeJoin.Round),
         )
-        // Bright tapered core ribbon
         drawPath(
             path = path,
             brush = Brush.linearGradient(
-                colors = listOf(color.copy(alpha = .28f), color, Color.White.copy(alpha = .92f)),
+                colors = listOf(color.copy(alpha = .28f), color, Color.White.copy(alpha = .95f)),
                 start = start,
                 end = end,
             ),
@@ -457,18 +557,17 @@ private fun DrawScope.drawAirflowRibbon(
         drawPath(
             path = path,
             color = color,
-            style = Stroke(width = coreWidth * .7f, cap = StrokeCap.Round),
+            style = Stroke(width = coreWidth * .65f, cap = StrokeCap.Round),
         )
     }
 
-    // Tangent arrow tip at the quadratic Bezier endpoint (direction = end - control)
     val dx = end.x - control.x
     val dy = end.y - control.y
     val len = kotlin.math.hypot(dx.toDouble(), dy.toDouble()).toFloat().coerceAtLeast(1f)
     val ux = dx / len
     val uy = dy / len
     val headLen = 9.5.dp.toPx() * scale
-    val wing = 5.5.dp.toPx() * scale
+    val wing = 5.4.dp.toPx() * scale
     val tip = Path().apply {
         moveTo(end.x - ux * headLen - uy * wing, end.y - uy * headLen + ux * wing)
         lineTo(end.x, end.y)
@@ -482,13 +581,12 @@ private fun DrawScope.drawAirflowRibbon(
 }
 
 @Composable
-private fun ClimateBottomDock(
+private fun ClimateRightModeStrip(
     climate: VehicleClimateState,
-    airflow: ClimateAirflow,
     accent: Color,
+    compact: Boolean,
 ) {
-    val directionLabel = formatAirflowDescription(airflow = airflow, powerOn = climate.powerOn)
-    val activeModes = buildList {
+    val modes = buildList {
         if (!climate.powerOn) {
             add(stringResource(R.string.climate_badge_off) to false)
         } else {
@@ -501,125 +599,164 @@ private fun ClimateBottomDock(
     }
 
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(Color.White.copy(alpha = .045f))
-            .border(1.dp, Color.White.copy(alpha = .09f), RoundedCornerShape(12.dp))
-            .padding(horizontal = 14.dp, vertical = 8.dp),
+        modifier = Modifier.fillMaxWidth().height(if (compact) 34.dp else 44.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Text(
-            text = directionLabel,
-            color = if (climate.powerOn) accent else Color.White.copy(alpha = .5f),
-            fontSize = 12.sp,
-            fontWeight = FontWeight.SemiBold,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        Spacer(Modifier.weight(1f))
-        activeModes.forEach { (label, highlighted) ->
-            ClimateStatusChip(label = label, accent = accent, highlighted = highlighted)
-        }
-    }
-}
-
-@Composable
-private fun ClimateStatusChip(
-    label: String,
-    accent: Color,
-    highlighted: Boolean,
-) {
-    val fg = if (highlighted) accent else Color.White.copy(alpha = .55f)
-    Text(
-        text = label,
-        color = fg,
-        fontSize = 10.sp,
-        fontWeight = FontWeight.Bold,
-        letterSpacing = 0.6.sp,
-        maxLines = 1,
-        modifier = Modifier
-            .clip(RoundedCornerShape(6.dp))
-            .background(fg.copy(alpha = if (highlighted) .15f else .08f))
-            .border(1.dp, fg.copy(alpha = if (highlighted) .38f else .18f), RoundedCornerShape(6.dp))
-            .padding(horizontal = 8.dp, vertical = 3.dp),
-    )
-}
-
-@Composable
-private fun FanSpeedBar(
-    level: Int,
-    accentColor: Color,
-    inactiveColor: Color,
-    modifier: Modifier = Modifier,
-) {
-    Canvas(modifier) {
-        val gap = 3.dp.toPx()
-        val barWidth = ((size.width - gap * (MAX_FAN_SEGMENTS - 1)) / MAX_FAN_SEGMENTS)
-            .coerceAtLeast(2.dp.toPx())
-        for (index in 0 until MAX_FAN_SEGMENTS) {
-            val fraction = .34f + (index.toFloat() / (MAX_FAN_SEGMENTS - 1)) * .66f
-            val barHeight = size.height * fraction
-            val left = index * (barWidth + gap)
-            val top = size.height - barHeight
-            val lit = index < level
-            val color = if (lit) {
-                accentColor.copy(alpha = .68f + .32f * (index.toFloat() / (MAX_FAN_SEGMENTS - 1)))
-            } else {
-                inactiveColor
-            }
-            drawRoundRect(
-                color = color,
-                topLeft = Offset(left, top),
-                size = Size(barWidth, barHeight),
-                cornerRadius = CornerRadius(barWidth * .4f),
+        modes.forEach { (label, highlighted) ->
+            ClimateModePill(
+                label = label,
+                accent = accent,
+                highlighted = highlighted,
+                compact = compact,
             )
         }
     }
 }
 
 @Composable
-private fun ClimateFanGlyph(color: Color, modifier: Modifier = Modifier) {
-    Canvas(modifier) {
-        val cx = size.width / 2f
-        val cy = size.height / 2f
-        val r = size.minDimension * .43f
-        val stroke = Stroke(size.minDimension * .09f, cap = StrokeCap.Round, join = StrokeJoin.Round)
-        drawCircle(color = color.copy(alpha = .24f), radius = r, center = Offset(cx, cy), style = stroke)
-        drawCircle(color = color, radius = r * .22f, center = Offset(cx, cy))
-        val bladeOffset = r * .74f
-        val blades = arrayOf(
-            Offset(cx, cy - bladeOffset) to Offset(cx + r * .28f, cy - r * .30f),
-            Offset(cx + bladeOffset, cy) to Offset(cx + r * .30f, cy + r * .28f),
-            Offset(cx, cy + bladeOffset) to Offset(cx - r * .28f, cy + r * .30f),
-            Offset(cx - bladeOffset, cy) to Offset(cx - r * .30f, cy - r * .28f),
+private fun ClimateModePill(
+    label: String,
+    accent: Color,
+    highlighted: Boolean,
+    compact: Boolean,
+) {
+    val shape = RoundedCornerShape(999.dp)
+    val rim = if (highlighted) accent.copy(alpha = .78f) else Color.White.copy(alpha = .24f)
+    val fill = if (highlighted) accent.copy(alpha = .14f) else Color.White.copy(alpha = .06f)
+    val textColor = if (highlighted) Color.White else Color.White.copy(alpha = .58f)
+    Box(
+        modifier = Modifier
+            .clip(shape)
+            .background(fill)
+            .border(1.2.dp, rim, shape)
+            .padding(
+                horizontal = if (compact) 16.dp else 22.dp,
+                vertical = if (compact) 6.dp else 9.dp,
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = label,
+            color = textColor,
+            fontSize = if (compact) 12.sp else 14.sp,
+            fontWeight = FontWeight.SemiBold,
+            letterSpacing = 1.0.sp,
+            maxLines = 1,
         )
-        blades.forEach { (tip, ctrl) ->
-            val path = Path().apply {
-                moveTo(cx, cy)
-                quadraticTo(ctrl.x, ctrl.y, tip.x, tip.y)
+    }
+}
+
+@Composable
+private fun FanSpeedCapsuleBar(
+    level: Int,
+    accentColor: Color,
+    modifier: Modifier = Modifier,
+) {
+    val capsuleShape = RoundedCornerShape(999.dp)
+    Box(
+        modifier = modifier
+            .clip(capsuleShape)
+            .background(Color.White.copy(alpha = .04f))
+            .border(1.dp, accentColor.copy(alpha = .32f), capsuleShape)
+            .padding(horizontal = 10.dp, vertical = 7.dp),
+    ) {
+        Canvas(Modifier.fillMaxSize()) {
+            val gap = 4.dp.toPx()
+            val slant = size.height * .24f
+            val totalSlant = slant
+            val segWidth = ((size.width - totalSlant - gap * (MAX_FAN_SEGMENTS - 1)) / MAX_FAN_SEGMENTS)
+                .coerceAtLeast(3.dp.toPx())
+            val h = size.height
+            val inactiveColor = Color.White.copy(alpha = .16f)
+
+            for (index in 0 until MAX_FAN_SEGMENTS) {
+                val left = index * (segWidth + gap)
+                val segPath = Path().apply {
+                    moveTo(left + slant, 0f)
+                    lineTo(left + slant + segWidth, 0f)
+                    lineTo(left + segWidth, h)
+                    lineTo(left, h)
+                    close()
+                }
+                val lit = index < level
+                if (lit) {
+                    // Subtle luminous glow behind active segment
+                    drawPath(
+                        path = segPath,
+                        color = accentColor.copy(alpha = .32f),
+                        style = Stroke(width = 4.dp.toPx(), join = StrokeJoin.Round),
+                    )
+                    drawPath(
+                        path = segPath,
+                        brush = Brush.verticalGradient(
+                            colors = listOf(Color.White.copy(alpha = .92f), accentColor),
+                        ),
+                    )
+                } else {
+                    drawPath(path = segPath, color = inactiveColor)
+                }
             }
-            drawPath(path, color = color, style = stroke)
         }
     }
 }
 
 @Composable
-internal fun formatAirflowDescription(
-    airflow: ClimateAirflow,
-    powerOn: Boolean,
-): String {
-    if (!powerOn) return stringResource(R.string.climate_badge_off)
-    val parts = buildList {
-        if (airflow.up) add(stringResource(R.string.climate_airflow_up))
-        if (airflow.front) add(stringResource(R.string.climate_airflow_front))
-        if (airflow.down) add(stringResource(R.string.climate_airflow_down))
-    }
-    return when {
-        airflow.auto && parts.isEmpty() -> stringResource(R.string.climate_badge_auto)
-        parts.size == 3 -> stringResource(R.string.climate_airflow_all)
-        parts.isNotEmpty() -> parts.joinToString(" · ")
-        else -> stringResource(R.string.climate_badge_auto)
+private fun ClimateFanBadge(
+    color: Color,
+    active: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    Canvas(modifier) {
+        val cx = size.width / 2f
+        val cy = size.height / 2f
+        val outerR = size.minDimension * .47f
+
+        if (active) {
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(color.copy(alpha = .24f), Color.Transparent),
+                    center = Offset(cx, cy),
+                    radius = outerR * 1.15f,
+                ),
+                radius = outerR * 1.15f,
+                center = Offset(cx, cy),
+            )
+        }
+        drawCircle(
+            color = color.copy(alpha = if (active) .75f else .30f),
+            radius = outerR,
+            center = Offset(cx, cy),
+            style = Stroke(1.5.dp.toPx()),
+        )
+        // Three sculpted teardrop fan blades
+        val bladeR = outerR * .54f
+        val hubR = outerR * .16f
+        for (i in 0 until 3) {
+            val angle = (i * 120.0 - 90.0) * PI / 180.0
+            val tipX = cx + (cos(angle) * bladeR).toFloat()
+            val tipY = cy + (sin(angle) * bladeR).toFloat()
+            val perpAngle = angle + PI / 2.0
+            val side = outerR * .24f
+            val path = Path().apply {
+                moveTo(cx, cy)
+                quadraticTo(
+                    cx + (cos(angle) * bladeR * .55 + cos(perpAngle) * side).toFloat(),
+                    cy + (sin(angle) * bladeR * .55 + sin(perpAngle) * side).toFloat(),
+                    tipX,
+                    tipY,
+                )
+                quadraticTo(
+                    cx + (cos(angle) * bladeR * .55 - cos(perpAngle) * side * .55).toFloat(),
+                    cy + (sin(angle) * bladeR * .55 - sin(perpAngle) * side * .55).toFloat(),
+                    cx,
+                    cy,
+                )
+                close()
+            }
+            drawPath(path, color = color)
+        }
+        drawCircle(color = StageDeepBg, radius = hubR * .55f, center = Offset(cx, cy))
+        drawCircle(color = color, radius = hubR, center = Offset(cx, cy), style = Stroke(1.3.dp.toPx()))
     }
 }
