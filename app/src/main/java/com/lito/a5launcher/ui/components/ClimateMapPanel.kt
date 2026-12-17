@@ -201,22 +201,26 @@ internal fun ClimateMapPanel(
 
             // Full-bleed cabin cutaway anchored to the right edge so the sport seat continues
             // cleanly off-frame instead of floating as a cutout inside the card.
-            val cabinHeight = (cardHeight * if (compact) .70f else .74f)
-                .coerceAtMost(cardWidth * .56f)
+            val cabinTop = if (compact) 14.dp else 22.dp
+            val cabinHeight = (cardHeight * if (compact) .64f else .68f)
+                .coerceAtMost(cardWidth * .54f)
             val cabinWidth = cabinHeight * CABIN_ASPECT_RATIO
-            val rightBleed = cabinWidth * .13f
+            val rightBleed = cabinWidth * .12f
+            val bottomZoneHeight = (cardHeight - cabinTop - cabinHeight * .94f)
+                .coerceAtLeast(if (compact) 48.dp else 64.dp)
             CabinAirflowStage(
                 airflow = airflow,
                 powerOn = climate.powerOn,
                 accent = accent,
                 modifier = Modifier
                     .align(Alignment.TopEnd)
-                    .padding(top = if (compact) 18.dp else 28.dp)
+                    .padding(top = cabinTop)
                     .offset(x = rightBleed)
                     .size(width = cabinWidth, height = cabinHeight),
             )
 
-            // Left block (37%): centered temperature, glowing divider, pill fan bar, large fan speed + AUTO below
+            // Left block (37%): centered temperature, glowing divider, pill fan bar,
+            // left-aligned fan icon, centered speed number, right-aligned compact "A" auto indicator
             Column(
                 modifier = Modifier
                     .align(Alignment.CenterStart)
@@ -276,15 +280,17 @@ internal fun ClimateMapPanel(
 
                 Spacer(Modifier.height(if (compact) 14.dp else 20.dp))
 
-                // Large fan icon, speed number and AUTO pill centered below the bar
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(if (compact) 10.dp else 12.dp),
+                // Fan icon aligned left, fan speed centered, compact circular "A" auto badge aligned right
+                Box(
+                    modifier = Modifier.fillMaxWidth(.92f),
                 ) {
+                    val badgeSize = if (compact) 34.dp else 40.dp
                     ClimateFanBadge(
                         color = if (climate.powerOn) accent else Color.White.copy(alpha = .32f),
                         active = climate.powerOn,
-                        modifier = Modifier.size(if (compact) 34.dp else 40.dp),
+                        modifier = Modifier
+                            .align(Alignment.CenterStart)
+                            .size(badgeSize),
                     )
 
                     Text(
@@ -300,49 +306,56 @@ internal fun ClimateMapPanel(
                         fontFamily = tokens.numberFamily,
                         style = TightTextStyle,
                         maxLines = 1,
+                        modifier = Modifier.align(Alignment.Center),
                     )
 
                     if (fanAuto && fanSpeed > 0) {
-                        ClimateModePill(
-                            label = stringResource(R.string.climate_badge_auto),
+                        ClimateAutoBadge(
                             accent = accent,
-                            highlighted = true,
                             compact = compact,
+                            modifier = Modifier
+                                .align(Alignment.CenterEnd)
+                                .size(badgeSize),
                         )
                     }
                 }
             }
 
-            // Bottom-right mode strip centered under the cabin with generous bottom breathing room
-            Column(
+            // Bottom-right mode strip vertically centered between the cabin illustration and bottom edge
+            Box(
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
                     .width(rightZoneWidth)
-                    .padding(bottom = if (compact) 12.dp else 20.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
+                    .height(bottomZoneHeight),
             ) {
                 Box(
                     modifier = Modifier
+                        .align(Alignment.TopCenter)
                         .fillMaxWidth(.76f)
                         .height(1.dp)
                         .background(
                             Brush.horizontalGradient(
                                 colors = listOf(
                                     Color.Transparent,
-                                    accent.copy(alpha = if (climate.powerOn) .52f else .16f),
+                                    accent.copy(alpha = if (climate.powerOn) .48f else .14f),
                                     Color.Transparent,
                                 ),
                             ),
                         ),
                 )
 
-                Spacer(Modifier.height(if (compact) 8.dp else 12.dp))
-
-                ClimateRightModeStrip(
-                    climate = climate,
-                    accent = accent,
-                    compact = compact,
-                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(top = 1.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    ClimateRightModeStrip(
+                        climate = climate,
+                        accent = accent,
+                        compact = compact,
+                    )
+                }
             }
 
             // Quiet circular dismiss control floating top-right
@@ -701,6 +714,37 @@ private fun FanSpeedCapsuleBar(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun ClimateAutoBadge(
+    accent: Color,
+    compact: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val tokens = LocalHomeTokens.current
+    Box(
+        modifier = modifier
+            .clip(CircleShape)
+            .background(
+                Brush.radialGradient(
+                    colors = listOf(accent.copy(alpha = .24f), accent.copy(alpha = .08f)),
+                ),
+            )
+            .border(1.5.dp, accent.copy(alpha = .78f), CircleShape),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = "A",
+            color = Color.White,
+            fontSize = if (compact) 15.sp else 18.sp,
+            lineHeight = if (compact) 15.sp else 18.sp,
+            fontWeight = FontWeight.SemiBold,
+            fontFamily = tokens.numberFamily,
+            style = TightTextStyle,
+            maxLines = 1,
+        )
     }
 }
 
