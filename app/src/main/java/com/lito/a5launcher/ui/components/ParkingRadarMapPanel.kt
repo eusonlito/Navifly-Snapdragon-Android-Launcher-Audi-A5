@@ -6,8 +6,10 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -15,18 +17,16 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -38,16 +38,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -57,12 +59,14 @@ import com.lito.a5launcher.model.ParkingRadarState
 import com.lito.a5launcher.ui.home.LocalHomeTokens
 import com.lito.a5launcher.ui.home.TightTextStyle
 import com.lito.a5launcher.ui.theme.SLineRed
-import kotlin.math.abs
-import kotlin.math.roundToInt
 
-private val PdcFarColor = OemCockpitTokens.Cyan
+private val PdcStageDeepBg = Color(0xFF06080D)
+private val PdcStageCenterBg = Color(0xFF0E131D)
+private val PdcStageBorder = Color(0x2BFFFFFF)
+private val PdcFarColor = Color(0xFF38E1FF)
 private val PdcMidColor = Color(0xFFFFB020)
 private val PdcCloseColor = SLineRed
+private const val TOP_DOWN_CAR_RATIO = 299f / 640f
 
 internal fun pdcRingColor(proximityLevel: Int): Color = when {
     proximityLevel >= 5 -> PdcCloseColor
@@ -102,6 +106,9 @@ internal fun ParkingRadarMapOverlayHost(
     }
 }
 
+/**
+ * Full-bleed Audi MMI Parking System Plus stage replacing the map area.
+ */
 @Composable
 internal fun ParkingRadarMapPanel(
     radar: ParkingRadarState,
@@ -113,388 +120,329 @@ internal fun ParkingRadarMapPanel(
     val tokens = LocalHomeTokens.current
     val locale = LocalConfiguration.current.locales[0]
 
+    val frontLevels = remember(
+        radar.frontLeft,
+        radar.frontCenterLeft,
+        radar.frontCenterRight,
+        radar.frontRight,
+    ) {
+        radar.frontSensors.map(ParkingRadarState::proximityLevel)
+    }
+    val rearLevels = remember(
+        radar.rearLeft,
+        radar.rearCenterLeft,
+        radar.rearCenterRight,
+        radar.rearRight,
+    ) {
+        radar.rearSensors.map(ParkingRadarState::proximityLevel)
+    }
+    val maxFrontLevel = frontLevels.maxOrNull() ?: 0
+    val maxRearLevel = rearLevels.maxOrNull() ?: 0
+    val minFrontCm = radar.frontSensors.filter(ParkingRadarState::isObstacle).minOrNull()
+    val minRearCm = radar.rearSensors.filter(ParkingRadarState::isObstacle).minOrNull()
+
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
             .background(tokens.background)
             .padding(contentPadding)
-            .padding(horizontal = 20.dp, vertical = 14.dp),
+            .padding(horizontal = 16.dp, vertical = 12.dp),
     ) {
-        val compact = maxWidth < 560.dp || maxHeight < 290.dp
-        val cardShape = RoundedCornerShape(18.dp)
-        val frontLevels = remember(
-            radar.frontLeft,
-            radar.frontCenterLeft,
-            radar.frontCenterRight,
-            radar.frontRight,
-        ) {
-            radar.frontSensors.map(ParkingRadarState::proximityLevel)
-        }
-        val rearLevels = remember(
-            radar.rearLeft,
-            radar.rearCenterLeft,
-            radar.rearCenterRight,
-            radar.rearRight,
-        ) {
-            radar.rearSensors.map(ParkingRadarState::proximityLevel)
-        }
-        val maxFrontLevel = frontLevels.maxOrNull() ?: 0
-        val maxRearLevel = rearLevels.maxOrNull() ?: 0
-        val minFrontCm = radar.frontSensors.filter(ParkingRadarState::isObstacle).minOrNull()
-        val minRearCm = radar.rearSensors.filter(ParkingRadarState::isObstacle).minOrNull()
+        val compact = maxWidth < 520.dp || maxHeight < 290.dp
+        val cardShape = RoundedCornerShape(20.dp)
 
-        Column(
+        Box(
             modifier = Modifier
                 .fillMaxSize()
                 .clip(cardShape)
-                .background(tokens.surface)
-                .border(1.dp, tokens.surfaceBorder, cardShape)
-                .padding(horizontal = if (compact) 14.dp else 22.dp, vertical = if (compact) 10.dp else 14.dp),
+                .background(
+                    Brush.radialGradient(
+                        colors = listOf(PdcStageCenterBg, PdcStageDeepBg),
+                    ),
+                )
+                .border(1.dp, PdcStageBorder, cardShape),
         ) {
-            ParkingRadarHeader(
-                radar = radar,
-                compact = compact,
-                locale = locale,
-                onClose = onClose,
-            )
+            // Centerpiece: luminous radar arcs + curved steering guide + top-down Audi A5 render
+            BoxWithConstraints(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = if (compact) 12.dp else 20.dp, vertical = 10.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                val carHeightDp = (maxHeight * .50f).coerceAtMost(maxWidth * .44f)
+                val carWidthDp = carHeightDp * TOP_DOWN_CAR_RATIO
 
-            Spacer(Modifier.height(if (compact) 6.dp else 10.dp))
+                // Radar waves, subtle sonar grid, chassis shadow & steering path
+                Canvas(Modifier.fillMaxSize()) {
+                    val cx = size.width / 2f
+                    val cy = size.height / 2f
+                    val carH = carHeightDp.toPx()
+                    val carW = carWidthDp.toPx()
+                    val carTop = cy - carH / 2f
+                    val carBottom = cy + carH / 2f
 
+                    // Subtle studio sonar floor rings
+                    val maxSonarR = (size.minDimension * .48f)
+                    for (i in 1..3) {
+                        drawCircle(
+                            color = Color.White.copy(alpha = .035f),
+                            radius = maxSonarR * (i / 3f),
+                            center = Offset(cx, cy),
+                            style = Stroke(1.dp.toPx()),
+                        )
+                    }
+
+                    // Soft dark shadow grounding the top-down car
+                    drawOval(
+                        brush = Brush.radialGradient(
+                            colors = listOf(Color.Black.copy(alpha = .72f), Color.Transparent),
+                            center = Offset(cx, cy),
+                            radius = carH * .58f,
+                        ),
+                        topLeft = Offset(cx - carW * .66f, cy - carH * .54f),
+                        size = Size(carW * 1.32f, carH * 1.08f),
+                    )
+
+                    // 4 front luminous radar sectors
+                    drawLuminousRadarFan(
+                        center = Offset(cx, carTop + carH * .18f),
+                        levels = frontLevels,
+                        startAngleDeg = -145f,
+                        totalSweepDeg = 110f,
+                        innerRadius = carH * .24f,
+                        ringStep = carH * .068f,
+                    )
+
+                    // 4 rear luminous radar sectors
+                    drawLuminousRadarFan(
+                        center = Offset(cx, carBottom - carH * .18f),
+                        levels = rearLevels,
+                        startAngleDeg = 145f,
+                        totalSweepDeg = -110f,
+                        innerRadius = carH * .24f,
+                        ringStep = carH * .068f,
+                    )
+
+                    // Dynamic curved steering trajectory preview
+                    if (radar.steeringAngleSteps != 0) {
+                        val steerRatio = (radar.steeringAngleSteps.toFloat() /
+                            ParkingRadarState.MAX_STEERING_STEPS).coerceIn(-1f, 1f)
+                        val baseY = if (radar.reverseActive) carBottom + carH * .02f else carTop - carH * .02f
+                        val dirY = if (radar.reverseActive) 1f else -1f
+                        val length = carH * .44f
+                        val bendX = steerRatio * carW * 1.10f
+                        val trackHalf = carW * .35f
+                        listOf(-trackHalf, trackHalf).forEach { offsetX ->
+                            val start = Offset(cx + offsetX, baseY)
+                            val end = Offset(cx + offsetX + bendX, baseY + dirY * length)
+                            val path = Path().apply {
+                                moveTo(start.x, start.y)
+                                quadraticTo(
+                                    cx + offsetX + bendX * .32f,
+                                    baseY + dirY * length * .55f,
+                                    end.x,
+                                    end.y,
+                                )
+                            }
+                            drawPath(
+                                path = path,
+                                brush = Brush.linearGradient(
+                                    colors = listOf(PdcFarColor.copy(alpha = .58f), PdcFarColor.copy(alpha = .08f)),
+                                    start = start,
+                                    end = end,
+                                ),
+                                style = Stroke(2.2.dp.toPx(), cap = StrokeCap.Round),
+                            )
+                        }
+                    }
+                }
+
+                // Studio top-down Audi A5 Coupé render
+                Image(
+                    painter = painterResource(R.drawable.audi_a5_top_down),
+                    contentDescription = null,
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.size(width = carWidthDp, height = carHeightDp),
+                )
+            }
+
+            // Quiet floating status badge top-left (no heavy header bar)
+            val modeColor = if (radar.reverseActive) PdcCloseColor else PdcFarColor
+            val modeLabel = if (radar.reverseActive) {
+                stringResource(R.string.pdc_mode_reverse)
+            } else {
+                stringResource(R.string.pdc_mode_active)
+            }
             Row(
                 modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth(),
+                    .align(Alignment.TopStart)
+                    .padding(16.dp)
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(modeColor.copy(alpha = .14f))
+                    .border(1.dp, modeColor.copy(alpha = .40f), RoundedCornerShape(999.dp))
+                    .padding(horizontal = 12.dp, vertical = 5.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(7.dp),
             ) {
-                if (!compact) {
-                    RadarSummaryColumn(
-                        title = stringResource(R.string.pdc_front_label),
-                        closestCm = minFrontCm,
-                        maxLevel = maxFrontLevel,
-                        sensorLevels = frontLevels,
-                        locale = locale,
-                        modifier = Modifier.weight(.78f).fillMaxHeight(),
-                    )
-                }
+                Box(
+                    Modifier
+                        .size(7.dp)
+                        .clip(CircleShape)
+                        .background(modeColor),
+                )
+                Text(
+                    text = modeLabel,
+                    color = Color.White.copy(alpha = .92f),
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    fontFamily = tokens.labelFamily,
+                    letterSpacing = 0.8.sp,
+                )
+            }
 
-                ParkingRadarGraphic(
-                    radar = radar,
-                    frontLevels = frontLevels,
-                    rearLevels = rearLevels,
+            // Quiet circular dismiss button top-right
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(14.dp)
+                    .size(32.dp)
+                    .clip(CircleShape)
+                    .background(Color.White.copy(alpha = .07f))
+                    .border(1.dp, Color.White.copy(alpha = .14f), CircleShape)
+                    .clickable(onClick = onClose),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Close,
+                    contentDescription = stringResource(R.string.pdc_close_description),
+                    tint = Color.White.copy(alpha = .72f),
+                    modifier = Modifier.size(16.dp),
+                )
+            }
+
+            // Clean minimal distance callouts (no redundant bar graphs)
+            if (!compact) {
+                DistanceCallout(
+                    label = stringResource(R.string.pdc_front_label).uppercase(locale),
+                    closestCm = minFrontCm,
+                    maxLevel = maxFrontLevel,
+                    alignEnd = false,
                     modifier = Modifier
-                        .weight(1.45f)
-                        .fillMaxHeight(),
+                        .align(Alignment.CenterStart)
+                        .padding(start = 26.dp, bottom = 76.dp),
                 )
 
-                if (!compact) {
-                    RadarSummaryColumn(
-                        title = stringResource(R.string.pdc_rear_label),
-                        closestCm = minRearCm,
-                        maxLevel = maxRearLevel,
-                        sensorLevels = rearLevels,
-                        locale = locale,
-                        modifier = Modifier.weight(.78f).fillMaxHeight(),
-                    )
-                }
+                DistanceCallout(
+                    label = stringResource(R.string.pdc_rear_label).uppercase(locale),
+                    closestCm = minRearCm,
+                    maxLevel = maxRearLevel,
+                    alignEnd = true,
+                    modifier = Modifier
+                        .align(Alignment.CenterEnd)
+                        .padding(end = 26.dp, top = 76.dp),
+                )
             }
         }
     }
 }
 
 @Composable
-private fun ParkingRadarHeader(
-    radar: ParkingRadarState,
-    compact: Boolean,
-    locale: java.util.Locale,
-    onClose: () -> Unit,
-) {
-    val tokens = LocalHomeTokens.current
-    val modeLabel = if (radar.reverseActive) {
-        stringResource(R.string.pdc_mode_reverse)
-    } else {
-        stringResource(R.string.pdc_mode_active)
-    }
-    val modeColor = if (radar.reverseActive) PdcCloseColor else PdcFarColor
-    val steeringDegrees = ((radar.steeringAngleSteps.toFloat() / ParkingRadarState.MAX_STEERING_STEPS) * 540f)
-        .roundToInt()
-
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            text = stringResource(R.string.pdc_panel_title).uppercase(locale),
-            color = tokens.label,
-            fontSize = if (compact) 11.sp else 12.sp,
-            fontWeight = FontWeight.Bold,
-            fontFamily = tokens.labelFamily,
-            letterSpacing = 1.1.sp,
-            maxLines = 1,
-        )
-        Spacer(Modifier.width(10.dp))
-        Text(
-            text = modeLabel,
-            color = modeColor,
-            fontSize = if (compact) 10.sp else 11.sp,
-            fontWeight = FontWeight.Bold,
-            fontFamily = tokens.labelFamily,
-            maxLines = 1,
-            modifier = Modifier
-                .clip(RoundedCornerShape(6.dp))
-                .background(modeColor.copy(alpha = .16f))
-                .border(1.dp, modeColor.copy(alpha = .42f), RoundedCornerShape(6.dp))
-                .padding(horizontal = 8.dp, vertical = 3.dp),
-        )
-        if (steeringDegrees != 0) {
-            Spacer(Modifier.width(8.dp))
-            val arrow = if (steeringDegrees < 0) "◄" else "►"
-            Text(
-                text = "$arrow ${abs(steeringDegrees)}°",
-                color = tokens.content.copy(alpha = .85f),
-                fontSize = if (compact) 10.sp else 11.sp,
-                fontWeight = FontWeight.SemiBold,
-                fontFamily = tokens.numberFamily,
-                maxLines = 1,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(6.dp))
-                    .background(tokens.content.copy(alpha = .08f))
-                    .padding(horizontal = 8.dp, vertical = 3.dp),
-            )
-        }
-        Spacer(Modifier.weight(1f))
-        IconButton(
-            onClick = onClose,
-            modifier = Modifier.size(32.dp),
-        ) {
-            Icon(
-                imageVector = Icons.Default.Close,
-                contentDescription = stringResource(R.string.pdc_close_description),
-                tint = tokens.label,
-                modifier = Modifier.size(18.dp),
-            )
-        }
-    }
-}
-
-@Composable
-private fun RadarSummaryColumn(
-    title: String,
+private fun DistanceCallout(
+    label: String,
     closestCm: Int?,
     maxLevel: Int,
-    sensorLevels: List<Int>,
-    locale: java.util.Locale,
+    alignEnd: Boolean,
     modifier: Modifier = Modifier,
 ) {
     val tokens = LocalHomeTokens.current
-    val accent = if (maxLevel > 0) pdcRingColor(maxLevel) else tokens.label
-    val statusText = when {
-        closestCm != null -> stringResource(R.string.pdc_distance_cm, closestCm)
-        else -> stringResource(R.string.pdc_clear)
-    }
+    val accent = if (maxLevel > 0) pdcRingColor(maxLevel) else Color.White.copy(alpha = .45f)
+    val valueText = closestCm?.let { stringResource(R.string.pdc_distance_cm, it) }
+        ?: stringResource(R.string.pdc_clear)
 
     Column(
         modifier = modifier,
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = if (alignEnd) Alignment.End else Alignment.Start,
     ) {
         Text(
-            text = title.uppercase(locale),
-            color = tokens.label,
-            fontSize = 11.sp,
+            text = label,
+            color = Color.White.copy(alpha = .48f),
+            fontSize = 10.sp,
             fontWeight = FontWeight.SemiBold,
             fontFamily = tokens.labelFamily,
-            letterSpacing = 0.8.sp,
+            letterSpacing = 1.0.sp,
         )
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(4.dp))
         Text(
-            text = statusText,
-            color = if (maxLevel > 0) accent else tokens.content.copy(alpha = .68f),
-            fontSize = 26.sp,
-            lineHeight = 26.sp,
-            fontWeight = tokens.numberWeight,
+            text = valueText,
+            color = if (maxLevel > 0) accent else Color.White.copy(alpha = .58f),
+            fontSize = if (closestCm != null) 30.sp else 18.sp,
+            lineHeight = if (closestCm != null) 30.sp else 18.sp,
+            fontWeight = FontWeight.SemiBold,
             fontFamily = tokens.numberFamily,
             style = TightTextStyle,
-            maxLines = 1,
         )
-        Spacer(Modifier.height(14.dp))
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalAlignment = Alignment.Bottom,
-        ) {
-            sensorLevels.forEach { level ->
-                val barColor = if (level > 0) pdcRingColor(level) else tokens.content.copy(alpha = .14f)
-                val heightDp = (10 + level * 5).dp
-                Box(
-                    Modifier
-                        .width(12.dp)
-                        .height(heightDp)
-                        .clip(RoundedCornerShape(3.dp))
-                        .background(barColor),
-                )
-            }
-        }
     }
 }
 
-@Composable
-private fun ParkingRadarGraphic(
-    radar: ParkingRadarState,
-    frontLevels: List<Int>,
-    rearLevels: List<Int>,
-    modifier: Modifier = Modifier,
-) {
-    val tokens = LocalHomeTokens.current
-    val bodyStroke = tokens.content.copy(alpha = .85f)
-    val bodyFill = tokens.content.copy(alpha = .08f)
-    val glassFill = tokens.content.copy(alpha = .18f)
-    val inactiveArc = tokens.content.copy(alpha = .10f)
-    val guideLineColor = PdcFarColor.copy(alpha = .48f)
-
-    Canvas(modifier) {
-        val cx = size.width / 2f
-        val cy = size.height / 2f
-        val carHeight = (size.height * .42f).coerceAtMost(size.width * .48f)
-        val carWidth = carHeight * .48f
-        val carTop = cy - carHeight / 2f
-        val carBottom = cy + carHeight / 2f
-        val carLeft = cx - carWidth / 2f
-        val carRight = cx + carWidth / 2f
-
-        // 4 front radar sectors (radiating upward around front bumper).
-        val frontCenter = Offset(cx, carTop + carHeight * .16f)
-        drawRadarFan(
-            center = frontCenter,
-            levels = frontLevels,
-            startAngleDeg = -146f,
-            totalSweepDeg = 112f,
-            innerRadius = carHeight * .26f,
-            ringStep = carHeight * .085f,
-            inactiveColor = inactiveArc,
-        )
-
-        // 4 rear radar sectors (radiating downward around rear bumper).
-        val rearCenter = Offset(cx, carBottom - carHeight * .16f)
-        drawRadarFan(
-            center = rearCenter,
-            levels = rearLevels,
-            startAngleDeg = 146f,
-            totalSweepDeg = -112f,
-            innerRadius = carHeight * .26f,
-            ringStep = carHeight * .085f,
-            inactiveColor = inactiveArc,
-        )
-
-        // Subtle dynamic steering trajectory curve when wheel is turned.
-        if (radar.steeringAngleSteps != 0) {
-            val steerRatio = (radar.steeringAngleSteps.toFloat() / ParkingRadarState.MAX_STEERING_STEPS)
-                .coerceIn(-1f, 1f)
-            val baseY = if (radar.reverseActive) carBottom + carHeight * .04f else carTop - carHeight * .04f
-            val dirY = if (radar.reverseActive) 1f else -1f
-            val length = carHeight * .54f
-            val bendX = steerRatio * carWidth * 1.15f
-            val trackHalf = carWidth * .38f
-            val trackStroke = Stroke(2.2.dp.toPx(), cap = StrokeCap.Round)
-            listOf(-trackHalf, trackHalf).forEach { offsetX ->
-                val path = Path().apply {
-                    moveTo(cx + offsetX, baseY)
-                    quadraticTo(
-                        cx + offsetX + bendX * .35f,
-                        baseY + dirY * length * .55f,
-                        cx + offsetX + bendX,
-                        baseY + dirY * length,
-                    )
-                }
-                drawPath(path, color = guideLineColor, style = trackStroke)
-            }
-        }
-
-        // Top-down Audi A5 silhouette.
-        val bodyRect = Size(carWidth, carHeight)
-        val corner = CornerRadius(carWidth * .28f, carWidth * .28f)
-        drawRoundRect(
-            color = bodyFill,
-            topLeft = Offset(carLeft, carTop),
-            size = bodyRect,
-            cornerRadius = corner,
-        )
-        drawRoundRect(
-            color = bodyStroke,
-            topLeft = Offset(carLeft, carTop),
-            size = bodyRect,
-            cornerRadius = corner,
-            style = Stroke(2.dp.toPx()),
-        )
-
-        // Windshield & rear glass
-        val windshield = Path().apply {
-            moveTo(carLeft + carWidth * .18f, carTop + carHeight * .24f)
-            lineTo(carRight - carWidth * .18f, carTop + carHeight * .24f)
-            lineTo(carRight - carWidth * .24f, carTop + carHeight * .40f)
-            lineTo(carLeft + carWidth * .24f, carTop + carHeight * .40f)
-            close()
-        }
-        drawPath(windshield, color = glassFill)
-
-        val rearGlass = Path().apply {
-            moveTo(carLeft + carWidth * .24f, carBottom - carHeight * .32f)
-            lineTo(carRight - carWidth * .24f, carBottom - carHeight * .32f)
-            lineTo(carRight - carWidth * .19f, carBottom - carHeight * .16f)
-            lineTo(carLeft + carWidth * .19f, carBottom - carHeight * .16f)
-            close()
-        }
-        drawPath(rearGlass, color = glassFill)
-
-        // Side mirrors
-        val mirrorY = carTop + carHeight * .30f
-        val mirrorStroke = Stroke(2.dp.toPx(), cap = StrokeCap.Round)
-        drawLine(bodyStroke, Offset(carLeft, mirrorY), Offset(carLeft - carWidth * .12f, mirrorY + carHeight * .03f), mirrorStroke.width, StrokeCap.Round)
-        drawLine(bodyStroke, Offset(carRight, mirrorY), Offset(carRight + carWidth * .12f, mirrorY + carHeight * .03f), mirrorStroke.width, StrokeCap.Round)
-
-        // Headlights (front) & taillights (rear, brighter red in reverse)
-        val headlightColor = Color.White.copy(alpha = .75f)
-        val taillightColor = if (radar.reverseActive) SLineRed else SLineRed.copy(alpha = .55f)
-        val lampStroke = Stroke(2.6.dp.toPx(), cap = StrokeCap.Round)
-        drawLine(headlightColor, Offset(carLeft + carWidth * .16f, carTop + carHeight * .04f), Offset(carLeft + carWidth * .36f, carTop + carHeight * .025f), lampStroke.width, StrokeCap.Round)
-        drawLine(headlightColor, Offset(carRight - carWidth * .36f, carTop + carHeight * .025f), Offset(carRight - carWidth * .16f, carTop + carHeight * .04f), lampStroke.width, StrokeCap.Round)
-        drawLine(taillightColor, Offset(carLeft + carWidth * .16f, carBottom - carHeight * .04f), Offset(carLeft + carWidth * .38f, carBottom - carHeight * .025f), lampStroke.width, StrokeCap.Round)
-        drawLine(taillightColor, Offset(carRight - carWidth * .38f, carBottom - carHeight * .025f), Offset(carRight - carWidth * .16f, carBottom - carHeight * .04f), lampStroke.width, StrokeCap.Round)
-    }
-}
-
-private fun DrawScope.drawRadarFan(
+private fun DrawScope.drawLuminousRadarFan(
     center: Offset,
     levels: List<Int>,
     startAngleDeg: Float,
     totalSweepDeg: Float,
     innerRadius: Float,
     ringStep: Float,
-    inactiveColor: Color,
 ) {
     val sectorCount = levels.size.coerceAtLeast(1)
     val sectorStep = totalSweepDeg / sectorCount
-    val gapDeg = if (totalSweepDeg >= 0f) 4.5f else -4.5f
+    val gapDeg = if (totalSweepDeg >= 0f) 4.2f else -4.2f
     val arcSweep = sectorStep - gapDeg
-    val strokeWidth = (ringStep * .58f).coerceIn(3.dp.toPx(), 7.dp.toPx())
-    val arcStroke = Stroke(width = strokeWidth, cap = StrokeCap.Butt, join = StrokeJoin.Round)
+    val coreWidth = (ringStep * .52f).coerceIn(3.dp.toPx(), 6.5.dp.toPx())
+    val coreStroke = Stroke(width = coreWidth, cap = StrokeCap.Round, join = StrokeJoin.Round)
+    val glowStroke = Stroke(width = coreWidth * 2.5f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+    val inactiveColor = Color.White.copy(alpha = .075f)
 
     levels.forEachIndexed { sectorIndex, proximityLevel ->
         val sectorStart = startAngleDeg + sectorIndex * sectorStep + gapDeg / 2f
-        // Ring index 0 is closest to the bumper (level 6), ring index 5 is farthest (level 1).
         for (ringIndex in 0 until ParkingRadarState.MAX_PROXIMITY_LEVEL) {
             val ringThresholdLevel = ParkingRadarState.MAX_PROXIMITY_LEVEL - ringIndex
             val lit = proximityLevel >= ringThresholdLevel
-            val color = if (lit) pdcRingColor(ringThresholdLevel) else inactiveColor
             val radius = innerRadius + ringIndex * ringStep
-            drawArc(
-                color = color,
-                startAngle = sectorStart,
-                sweepAngle = arcSweep,
-                useCenter = false,
-                topLeft = Offset(center.x - radius, center.y - radius),
-                size = Size(radius * 2f, radius * 2f),
-                style = arcStroke,
-            )
+            val topLeft = Offset(center.x - radius, center.y - radius)
+            val arcSize = Size(radius * 2f, radius * 2f)
+
+            if (lit) {
+                val color = pdcRingColor(ringThresholdLevel)
+                // Soft luminous bloom behind active radar segment
+                drawArc(
+                    color = color.copy(alpha = .24f),
+                    startAngle = sectorStart,
+                    sweepAngle = arcSweep,
+                    useCenter = false,
+                    topLeft = topLeft,
+                    size = arcSize,
+                    style = glowStroke,
+                )
+                // Crisp bright segment
+                drawArc(
+                    color = color,
+                    startAngle = sectorStart,
+                    sweepAngle = arcSweep,
+                    useCenter = false,
+                    topLeft = topLeft,
+                    size = arcSize,
+                    style = coreStroke,
+                )
+            } else {
+                drawArc(
+                    color = inactiveColor,
+                    startAngle = sectorStart,
+                    sweepAngle = arcSweep,
+                    useCenter = false,
+                    topLeft = topLeft,
+                    size = arcSize,
+                    style = coreStroke,
+                )
+            }
         }
     }
 }
