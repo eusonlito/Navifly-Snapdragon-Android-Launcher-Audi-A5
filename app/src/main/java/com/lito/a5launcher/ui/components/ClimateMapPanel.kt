@@ -199,22 +199,21 @@ internal fun ClimateMapPanel(
             val leftColWidth = cardWidth * .37f
             val rightZoneWidth = cardWidth - leftColWidth
 
-            // Full-bleed cabin cutaway anchored to the right edge so the sport seat continues
-            // cleanly off-frame instead of floating as a cutout inside the card.
-            val cabinTop = if (compact) 14.dp else 22.dp
-            val cabinHeight = (cardHeight * if (compact) .64f else .68f)
-                .coerceAtMost(cardWidth * .54f)
+            // Full-bleed cabin cutaway vertically centered and anchored to the right edge so the
+            // sport seat continues cleanly off-frame instead of floating as a cutout inside the card.
+            val cabinHeight = (cardHeight * if (compact) .60f else .64f)
+                .coerceAtMost(cardWidth * .52f)
             val cabinWidth = cabinHeight * CABIN_ASPECT_RATIO
             val rightBleed = cabinWidth * .12f
-            val bottomZoneHeight = (cardHeight - cabinTop - cabinHeight * .94f)
-                .coerceAtLeast(if (compact) 48.dp else 64.dp)
+            val cabinVisualBottom = (cardHeight + cabinHeight * .88f) / 2f
+            val bottomZoneHeight = (cardHeight - cabinVisualBottom)
+                .coerceAtLeast(if (compact) 46.dp else 64.dp)
             CabinAirflowStage(
                 airflow = airflow,
                 powerOn = climate.powerOn,
                 accent = accent,
                 modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(top = cabinTop)
+                    .align(Alignment.CenterEnd)
                     .offset(x = rightBleed)
                     .size(width = cabinWidth, height = cabinHeight),
             )
