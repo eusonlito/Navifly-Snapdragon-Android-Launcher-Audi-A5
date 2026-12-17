@@ -150,3 +150,83 @@ data class RearClimateState(
     val leftFanSpeed: Int = 0,
     val rightFanSpeed: Int = 0,
 )
+
+@Immutable
+data class ParkingRadarState(
+    val reverseActive: Boolean = false,
+    val auxiliaryActive: Boolean = false,
+    val frontLeftSide: Int = CLEAR_VALUE,
+    val frontLeft: Int = CLEAR_VALUE,
+    val frontCenterLeft: Int = CLEAR_VALUE,
+    val frontCenterRight: Int = CLEAR_VALUE,
+    val frontRight: Int = CLEAR_VALUE,
+    val frontRightSide: Int = CLEAR_VALUE,
+    val rearLeftSide: Int = CLEAR_VALUE,
+    val rearLeft: Int = CLEAR_VALUE,
+    val rearCenterLeft: Int = CLEAR_VALUE,
+    val rearCenterRight: Int = CLEAR_VALUE,
+    val rearRight: Int = CLEAR_VALUE,
+    val rearRightSide: Int = CLEAR_VALUE,
+    val steeringAngleSteps: Int = 0,
+    val updatedAtElapsedMs: Long = 0L,
+) {
+    val frontSensors: IntArray
+        get() = intArrayOf(frontLeft, frontCenterLeft, frontCenterRight, frontRight)
+
+    val rearSensors: IntArray
+        get() = intArrayOf(rearLeft, rearCenterLeft, rearCenterRight, rearRight)
+
+    val hasAnyObstacle: Boolean
+        get() = isObstacle(frontLeftSide) || isObstacle(frontLeft) ||
+            isObstacle(frontCenterLeft) || isObstacle(frontCenterRight) ||
+            isObstacle(frontRight) || isObstacle(frontRightSide) ||
+            isObstacle(rearLeftSide) || isObstacle(rearLeft) ||
+            isObstacle(rearCenterLeft) || isObstacle(rearCenterRight) ||
+            isObstacle(rearRight) || isObstacle(rearRightSide)
+
+    val shouldDisplay: Boolean
+        get() = reverseActive || auxiliaryActive
+
+    fun sameSensorsAs(other: ParkingRadarState): Boolean =
+        frontLeftSide == other.frontLeftSide &&
+            frontLeft == other.frontLeft &&
+            frontCenterLeft == other.frontCenterLeft &&
+            frontCenterRight == other.frontCenterRight &&
+            frontRight == other.frontRight &&
+            frontRightSide == other.frontRightSide &&
+            rearLeftSide == other.rearLeftSide &&
+            rearLeft == other.rearLeft &&
+            rearCenterLeft == other.rearCenterLeft &&
+            rearCenterRight == other.rearCenterRight &&
+            rearRight == other.rearRight &&
+            rearRightSide == other.rearRightSide
+
+    companion object {
+        /**
+         * `CameraUtilXYQ.radarData(255)` returns `(255 * 160) / 253 = 161` when no
+         * obstacle is detected; valid readings span `1..159` (closer = smaller).
+         */
+        const val CLEAR_VALUE = 161
+        const val CLEAR_THRESHOLD = 158
+        const val MAX_PROXIMITY_LEVEL = 6
+        const val MAX_STEERING_STEPS = 38
+
+        fun isObstacle(value: Int): Boolean = value in 1 until CLEAR_THRESHOLD
+
+        /**
+         * Maps `CameraUtilXYQ` scaled distance (`1..157`, smaller = closer) to
+         * `1..6` proximity rings (`6` = closest danger, `0` = clear).
+         */
+        fun proximityLevel(value: Int): Int {
+            if (!isObstacle(value)) return 0
+            return when {
+                value <= 26 -> 6
+                value <= 52 -> 5
+                value <= 78 -> 4
+                value <= 104 -> 3
+                value <= 130 -> 2
+                else -> 1
+            }
+        }
+    }
+}

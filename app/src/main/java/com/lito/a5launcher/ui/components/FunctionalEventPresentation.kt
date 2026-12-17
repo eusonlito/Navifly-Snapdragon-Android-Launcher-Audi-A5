@@ -68,6 +68,12 @@ internal object FunctionalEventPresentation {
             R.string.functional_logs_summary_gear_broadcast_changed
         FunctionalEventTypes.REVERSE_CAMERA_CHANGED ->
             R.string.functional_logs_summary_reverse_camera_changed
+        FunctionalEventTypes.AUXILIARY_RADAR_CHANGED ->
+            R.string.functional_logs_summary_auxiliary_radar_changed
+        FunctionalEventTypes.RADAR_UPDATED ->
+            R.string.functional_logs_summary_radar_updated
+        FunctionalEventTypes.WHEEL_TRACK_CHANGED ->
+            R.string.functional_logs_summary_wheel_track_changed
         FunctionalEventTypes.OEM_SCREEN_CHANGED ->
             R.string.functional_logs_summary_oem_screen_changed
         FunctionalEventTypes.ATTITUDE_CHANGED ->
@@ -183,6 +189,10 @@ internal object FunctionalEventPresentation {
         "alertKey" -> R.string.functional_logs_context_alert_key
         "alertValue" -> R.string.functional_logs_context_alert_value
         "detail" -> R.string.functional_logs_context_detail
+        "frontSensors" -> R.string.functional_logs_context_front_sensors
+        "rearSensors" -> R.string.functional_logs_context_rear_sensors
+        "hasObstacle" -> R.string.functional_logs_context_has_obstacle
+        "steeringSteps" -> R.string.functional_logs_context_steering_steps
         else -> null
     }
 

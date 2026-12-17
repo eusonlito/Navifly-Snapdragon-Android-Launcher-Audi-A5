@@ -36,6 +36,7 @@ import com.lito.a5launcher.functional.SharedPreferencesFunctionalEventStore
 import com.lito.a5launcher.functional.VehicleTraceRecorder
 import com.lito.a5launcher.functional.applyFuelDecisionAndRecordPartialReset
 import com.lito.a5launcher.model.DoorStatus
+import com.lito.a5launcher.model.ParkingRadarState
 import com.lito.a5launcher.model.TurnSignalsState
 import com.lito.a5launcher.model.VehicleClimateState
 import com.lito.a5launcher.model.VehicleImmediateState
@@ -335,6 +336,9 @@ class TelemetryService : Service() {
     private val _climateFlow = MutableStateFlow(VehicleClimateState())
     val climateFlow: StateFlow<VehicleClimateState> = _climateFlow.asStateFlow()
 
+    private val _parkingRadarFlow = MutableStateFlow(ParkingRadarState())
+    val parkingRadarFlow: StateFlow<ParkingRadarState> = _parkingRadarFlow.asStateFlow()
+
     private var rawGearType = 0
     private val _calculatedGearFlow = MutableStateFlow("—")
     val calculatedGearFlow: StateFlow<String> = _calculatedGearFlow.asStateFlow()
@@ -387,6 +391,8 @@ class TelemetryService : Service() {
     private var lastTracedAttitudeHex: String? = null
     private var lastTracedFrontClimateHex: String? = null
     private var lastTracedRearClimateHex: String? = null
+    private var lastTracedRadarHex: String? = null
+    private var lastTracedWheelTrackSteps: Int? = null
     private var serviceCreatedAtElapsedMs: Long = 0L
     private var hasHydratedFrontClimate = false
     private var eventCenterReceiverRegistered = false
@@ -516,6 +522,12 @@ class TelemetryService : Service() {
                             }
 
                             _speedFlow.value = telemetry.speed
+                            if (telemetry.speed > 25 && _parkingRadarFlow.value.shouldDisplay) {
+                                _parkingRadarFlow.value = _parkingRadarFlow.value.copy(
+                                    reverseActive = false,
+                                    auxiliaryActive = false,
+                                )
+                            }
                             _rpmFlow.value = telemetry.rpm
                             _fuelFlow.value = telemetry.fuelLitres
                             _calculatedGearFlow.value = gearTelemetryCoordinator.update(
@@ -1039,13 +1051,92 @@ class TelemetryService : Service() {
                 val gear = intent.getIntExtra(EventCenterContracts.EXTRA_GEAR_TYPE, -1)
                 if (gear >= 0) {
                     rawGearType = gear
+                    val isReverse = gear == 3
+                    val currentRadar = _parkingRadarFlow.value
+                    if (currentRadar.reverseActive != isReverse) {
+                        _parkingRadarFlow.value = currentRadar.copy(
+                            reverseActive = isReverse,
+                            updatedAtElapsedMs = receivedAtMs,
+                        )
+                    }
                     vehicleTraceRecorder.recordGearBroadcast(gear, source)
                 }
             }
-            EventCenterContracts.ACTION_BACKCAR_START ->
+            EventCenterContracts.ACTION_BACKCAR_START -> {
+                _parkingRadarFlow.value = _parkingRadarFlow.value.copy(
+                    reverseActive = true,
+                    updatedAtElapsedMs = receivedAtMs,
+                )
                 vehicleTraceRecorder.recordReverseCamera(active = true, source = source)
-            EventCenterContracts.ACTION_BACKCAR_END ->
+            }
+            EventCenterContracts.ACTION_BACKCAR_END -> {
+                _parkingRadarFlow.value = _parkingRadarFlow.value.copy(
+                    reverseActive = false,
+                    updatedAtElapsedMs = receivedAtMs,
+                )
                 vehicleTraceRecorder.recordReverseCamera(active = false, source = source)
+            }
+            EventCenterContracts.ACTION_ENTER_REVERSE_IMAGE -> {
+                _parkingRadarFlow.value = _parkingRadarFlow.value.copy(
+                    reverseActive = true,
+                    updatedAtElapsedMs = receivedAtMs,
+                )
+                vehicleTraceRecorder.recordReverseCamera(active = true, source = source)
+            }
+            EventCenterContracts.ACTION_EXIT_REVERSE_IMAGE -> {
+                _parkingRadarFlow.value = _parkingRadarFlow.value.copy(
+                    reverseActive = false,
+                    updatedAtElapsedMs = receivedAtMs,
+                )
+                vehicleTraceRecorder.recordReverseCamera(active = false, source = source)
+            }
+            EventCenterContracts.ACTION_AUXILIARY_RADAR -> {
+                val active = intent.getIntExtra(
+                    EventCenterContracts.EXTRA_AUXILIARY_RADAR_STATE,
+                    0,
+                ) != 0
+                val current = _parkingRadarFlow.value
+                if (current.auxiliaryActive != active) {
+                    _parkingRadarFlow.value = current.copy(
+                        auxiliaryActive = active,
+                        updatedAtElapsedMs = receivedAtMs,
+                    )
+                    vehicleTraceRecorder.recordAuxiliaryRadar(active = active, source = source)
+                }
+            }
+            EventCenterContracts.ACTION_RADAR_INFO -> {
+                val bytes = intent.getByteArrayExtra(EventCenterContracts.EXTRA_RADAR_DATA) ?: return
+                val current = _parkingRadarFlow.value
+                val decoded = TelemetryDecoder.decodeRadarInfoFrame(
+                    bytes = bytes,
+                    current = current,
+                    elapsedRealtimeMs = receivedAtMs,
+                ) ?: return
+                if (!decoded.sameSensorsAs(current)) {
+                    _parkingRadarFlow.value = decoded
+                }
+                val rawHex = TelemetryDecoder.formatBytesHex(bytes)
+                if (rawHex != lastTracedRadarHex) {
+                    lastTracedRadarHex = rawHex
+                    vehicleTraceRecorder.recordRadarInfo(decoded, rawHex, source)
+                }
+            }
+            EventCenterContracts.ACTION_WHEEL_TRACK -> {
+                val encoded = intent.getIntExtra(EventCenterContracts.EXTRA_WHEEL_TRACK, -1)
+                if (encoded < 0) return
+                val steps = TelemetryDecoder.decodeWheelTrackSteps(encoded)
+                val current = _parkingRadarFlow.value
+                if (current.steeringAngleSteps != steps) {
+                    _parkingRadarFlow.value = current.copy(
+                        steeringAngleSteps = steps,
+                        updatedAtElapsedMs = receivedAtMs,
+                    )
+                }
+                if (steps != lastTracedWheelTrackSteps) {
+                    lastTracedWheelTrackSteps = steps
+                    vehicleTraceRecorder.recordWheelTrack(steps, encoded, source)
+                }
+            }
             EventCenterContracts.ACTION_ORIGINAL_START ->
                 vehicleTraceRecorder.recordOemScreen(active = true, source = source)
             EventCenterContracts.ACTION_ORIGINAL_END ->

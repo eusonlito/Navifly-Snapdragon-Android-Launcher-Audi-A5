@@ -2,6 +2,7 @@ package com.lito.a5launcher.functional
 
 import com.lito.a5launcher.model.ClimateTemperature
 import com.lito.a5launcher.model.DoorStatus
+import com.lito.a5launcher.model.ParkingRadarState
 import com.lito.a5launcher.model.RearClimateState
 import com.lito.a5launcher.model.TurnSignalsState
 import com.lito.a5launcher.model.VehicleClimateState
@@ -109,6 +110,45 @@ internal class VehicleTraceRecorder(
             FunctionalEventCategory.VEHICLE_STATES,
             FunctionalEventTypes.REVERSE_CAMERA_CHANGED,
             mapOf("active" to active.flag()),
+            source,
+        )
+    }
+
+    fun recordAuxiliaryRadar(active: Boolean, source: FunctionalEventSource) {
+        publish(
+            FunctionalEventCategory.VEHICLE_STATES,
+            FunctionalEventTypes.AUXILIARY_RADAR_CHANGED,
+            mapOf("active" to active.flag()),
+            source,
+        )
+    }
+
+    fun recordRadarInfo(
+        radar: ParkingRadarState,
+        rawHex: String,
+        source: FunctionalEventSource,
+    ) {
+        publish(
+            FunctionalEventCategory.VEHICLE_STATES,
+            FunctionalEventTypes.RADAR_UPDATED,
+            mapOf(
+                "frontSensors" to radar.frontSensors.joinToString(",").text(),
+                "rearSensors" to radar.rearSensors.joinToString(",").text(),
+                "hasObstacle" to radar.hasAnyObstacle.flag(),
+                "rawHex" to rawHex.text(),
+            ),
+            source,
+        )
+    }
+
+    fun recordWheelTrack(steps: Int, rawEncoded: Int, source: FunctionalEventSource) {
+        publish(
+            FunctionalEventCategory.VEHICLE_STATES,
+            FunctionalEventTypes.WHEEL_TRACK_CHANGED,
+            mapOf(
+                "steeringSteps" to steps.integer(),
+                "rawState" to rawEncoded.integer(),
+            ),
             source,
         )
     }

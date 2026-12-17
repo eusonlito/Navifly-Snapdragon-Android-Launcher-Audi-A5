@@ -16,6 +16,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.core.net.toUri
 import com.lito.a5launcher.model.AppInfo
 import com.lito.a5launcher.model.DoorStatus
+import com.lito.a5launcher.model.ParkingRadarState
 import com.lito.a5launcher.model.TurnSignalsState
 import com.lito.a5launcher.model.VehicleClimateState
 import com.lito.a5launcher.model.VehicleLightsState
@@ -125,6 +126,9 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     private val _climate = MutableStateFlow(VehicleClimateState())
     val climate: StateFlow<VehicleClimateState> = _climate.asStateFlow()
 
+    private val _parkingRadar = MutableStateFlow(ParkingRadarState())
+    val parkingRadar: StateFlow<ParkingRadarState> = _parkingRadar.asStateFlow()
+
     private val _functionalEventLogAccess = MutableStateFlow<FunctionalEventLogAccess?>(null)
     internal val functionalEventLogAccess: StateFlow<FunctionalEventLogAccess?> =
         _functionalEventLogAccess.asStateFlow()
@@ -181,6 +185,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 mirror(svc.vehicleLightsFlow, _vehicleLights)
                 mirror(svc.turnSignalsFlow, _turnSignals)
                 mirror(svc.climateFlow, _climate)
+                mirror(svc.parkingRadarFlow, _parkingRadar)
             }
         }
 

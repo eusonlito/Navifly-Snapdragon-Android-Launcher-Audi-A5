@@ -28,6 +28,18 @@ internal object EventCenterContracts {
     const val ACTION_BACKCAR_START = "com.choiceway.eventcenter.EventUtils.MCU_MSG_BACKCAR_START"
     const val ACTION_BACKCAR_END = "com.choiceway.eventcenter.EventUtils.MCU_MSG_BACKCAR_END"
 
+    const val ACTION_ENTER_REVERSE_IMAGE = "com.szchoiceway.action.ENTER_REVERSE_IMAGE"
+    const val ACTION_EXIT_REVERSE_IMAGE = "com.szchoiceway.action.EXIT_REVERSE_IMAGE"
+
+    const val ACTION_AUXILIARY_RADAR = "com.szchoiceway.action.AUXILIARY_RADAR"
+    const val EXTRA_AUXILIARY_RADAR_STATE = "state"
+
+    const val ACTION_RADAR_INFO = "com.szchoiceway.eventcenter.EventUtils.MCU_CAR_CAN_RADAR_INFO"
+    const val EXTRA_RADAR_DATA = "EventUtils.CAR_CAN_DATA"
+
+    const val ACTION_WHEEL_TRACK = "com.choiceway.eventcenter.EventUtils.ZXW_CAN_WHEEL_TRACK_EVT"
+    const val EXTRA_WHEEL_TRACK = "com.choiceway.eventcenter.EventUtils.ZXW_CAN_WHEEL_TRACK_EVT_EXTRA"
+
     const val ACTION_ORIGINAL_START = "com.szchoiceway.eventcenter.KSW_ORIGINAL_START"
     const val ACTION_ORIGINAL_END = "com.szchoiceway.eventcenter.KSW_ORIGINAL_END"
 
@@ -56,6 +68,11 @@ internal object EventCenterContracts {
         addAction(ACTION_GEAR_TYPE_CHANGE)
         addAction(ACTION_BACKCAR_START)
         addAction(ACTION_BACKCAR_END)
+        addAction(ACTION_ENTER_REVERSE_IMAGE)
+        addAction(ACTION_EXIT_REVERSE_IMAGE)
+        addAction(ACTION_AUXILIARY_RADAR)
+        addAction(ACTION_RADAR_INFO)
+        addAction(ACTION_WHEEL_TRACK)
         addAction(ACTION_ORIGINAL_START)
         addAction(ACTION_ORIGINAL_END)
         addAction(ACTION_BT_STATE)

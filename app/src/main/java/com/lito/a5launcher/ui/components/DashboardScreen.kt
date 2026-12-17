@@ -210,6 +210,7 @@ fun DashboardScreen(viewModel: LauncherViewModel, modifier: Modifier = Modifier)
     val vehicleLightsState = viewModel.vehicleLights.collectAsStateWithLifecycle()
     val turnSignalsState = viewModel.turnSignals.collectAsStateWithLifecycle()
     val climateState = viewModel.climate.collectAsStateWithLifecycle()
+    val parkingRadarState = viewModel.parkingRadar.collectAsStateWithLifecycle()
     val functionalEventLogAccess by viewModel.functionalEventLogAccess.collectAsStateWithLifecycle()
     val dashboardLocale = LocalConfiguration.current.locales[0]
     var clockNow by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -713,6 +714,11 @@ fun DashboardScreen(viewModel: LauncherViewModel, modifier: Modifier = Modifier)
                 }
                 ClimateMapOverlayHost(
                     climateState = climateState,
+                    contentPadding = contentPadding,
+                    modifier = Modifier.fillMaxSize(),
+                )
+                ParkingRadarMapOverlayHost(
+                    parkingRadarState = parkingRadarState,
                     contentPadding = contentPadding,
                     modifier = Modifier.fillMaxSize(),
                 )

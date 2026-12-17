@@ -348,10 +348,24 @@ Análisis exacto en `EventCenter` (`EventService.java`, `MipiModeUtil.java`,
   y lanza `com.ivicar.avm`).
 - **Si el coche NO tiene cámara trasera (solo sensores PDC):** cambiar a modo
   `3` (`Android360`, reiniciando para que `EventService` cree `CameraUtilXYQ`)
-  y deshabilitar `com.ivicar.avm` (`pm disable-user`) evitaría `MipiViewReverse`
-  y habilitaría los broadcasts `MCU_CAR_CAN_RADAR_INFO`, `ZXW_CAN_WHEEL_TRACK_EVT`
-  y `AUXILIARY_RADAR` para dibujarlos integrados en el espacio del mapa de
-  `a5-launcher` (requiere validar en el coche que `com.ivicar.avm` no interfiera).
+  y deshabilitar `com.ivicar.avm` (`pm disable-user --user 0 com.ivicar.avm`)
+  evita que salte `MipiViewOriginal`/`MipiViewReverse` y habilita los broadcasts
+  públicos de `CameraUtilXYQ`:
+  - **`com.szchoiceway.eventcenter.EventUtils.MCU_CAR_CAN_RADAR_INFO`**
+    (`EventUtils.CAR_CAN_DATA`, `byte[13]`): `[0]=0`, `[1..6]` delanteros
+    (lat. izq, izq, centro-izq, centro-dch, dch, lat. dch), `[7..12]` traseros
+    (mismo orden). Escala `radarData(i) = (i * 160) / 253` (`161` = libre,
+    `1..159` ≈ distancia en cm; a `> 30 km/h` fuerza `255 → 161`).
+  - **`com.choiceway.eventcenter.EventUtils.ZXW_CAN_WHEEL_TRACK_EVT`**
+    (`ZXW_CAN_WHEEL_TRACK_EVT_EXTRA`, `int`): bit 7 (`0x80`) = izquierda (`0` =
+    derecha), bits `0..6` = magnitud `0..38` proporcional a `0..540°`.
+  - **`com.szchoiceway.action.AUXILIARY_RADAR`** (`state`: `1`/`0`, desde `00/A1/16`).
+  - **`com.szchoiceway.action.ENTER_REVERSE_IMAGE`** / **`EXIT_REVERSE_IMAGE`**.
+  - **Persistencia al deshabilitar `com.ivicar.avm`:** `EventService.startServices()`
+    solo habilita `com.ivicar.avm` la primera vez mientras
+    `KSW_HAS_ENABLE_360_APK` sea `false` y acto seguido lo guarda en `"1"`, por
+    lo que deshabilitar `com.ivicar.avm` tras el primer reinicio en modo `3` se
+    mantiene entre reinicios.
 
 ---
 

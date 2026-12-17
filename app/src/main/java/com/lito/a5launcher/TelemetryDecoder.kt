@@ -3,6 +3,7 @@ package com.lito.a5launcher
 import com.lito.a5launcher.model.ClimateAirflow
 import com.lito.a5launcher.model.ClimateTemperature
 import com.lito.a5launcher.model.DoorStatus
+import com.lito.a5launcher.model.ParkingRadarState
 import com.lito.a5launcher.model.RearClimateState
 import com.lito.a5launcher.model.TurnSignalsState
 import com.lito.a5launcher.model.VehicleClimateState
@@ -225,6 +226,45 @@ object TelemetryDecoder {
         0xFF -> ClimateTemperature.Hi
         in 1..39 -> ClimateTemperature.Celsius((raw and 0xFF) / 2.0 + 15.5)
         else -> null
+    }
+
+    /**
+     * Decodes the 13-byte `MCU_CAR_CAN_RADAR_INFO` payload broadcast by
+     * `CameraUtilXYQ.sendRadarMessage()` when `KESAIWEI_SYS_CAMERA_SELECTION == 3`.
+     */
+    fun decodeRadarInfoFrame(
+        bytes: ByteArray,
+        current: ParkingRadarState = ParkingRadarState(),
+        elapsedRealtimeMs: Long = 0L,
+    ): ParkingRadarState? {
+        if (bytes.size < 13) return null
+        fun u8(index: Int): Int = bytes[index].toInt() and 0xFF
+        return current.copy(
+            frontLeftSide = u8(1),
+            frontLeft = u8(2),
+            frontCenterLeft = u8(3),
+            frontCenterRight = u8(4),
+            frontRight = u8(5),
+            frontRightSide = u8(6),
+            rearLeftSide = u8(7),
+            rearLeft = u8(8),
+            rearCenterLeft = u8(9),
+            rearCenterRight = u8(10),
+            rearRight = u8(11),
+            rearRightSide = u8(12),
+            updatedAtElapsedMs = elapsedRealtimeMs,
+        )
+    }
+
+    /**
+     * Decodes `ZXW_CAN_WHEEL_TRACK_EVT_EXTRA` from `CameraUtilXYQ.sendWheelMessage()`.
+     * Bit 7 (`0x80`) = left turn, `0` = right turn; low 7 bits = magnitude (`0..38`).
+     * Returns signed steps (`-38..+38`, negative = left, positive = right).
+     */
+    fun decodeWheelTrackSteps(encoded: Int): Int {
+        val left = encoded and 0x80 != 0
+        val magnitude = (encoded and 0x7F).coerceIn(0, ParkingRadarState.MAX_STEERING_STEPS)
+        return if (left) -magnitude else magnitude
     }
 
     fun formatBytesHex(

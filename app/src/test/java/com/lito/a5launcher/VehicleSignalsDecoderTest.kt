@@ -9,6 +9,7 @@ import com.lito.a5launcher.functional.FunctionalEventValue
 import com.lito.a5launcher.functional.VehicleTraceRecorder
 import com.lito.a5launcher.model.ClimateAirflow
 import com.lito.a5launcher.model.ClimateTemperature
+import com.lito.a5launcher.model.ParkingRadarState
 import com.lito.a5launcher.model.VehicleClimateState
 import com.lito.a5launcher.model.VehicleLightsState
 import com.lito.a5launcher.ui.home.LightsWitnessMode
@@ -270,5 +271,41 @@ class VehicleSignalsDecoderTest {
             FunctionalEventValue.Text("NAV"),
             captured.single().second["keyName"],
         )
+    }
+
+    @Test
+    fun `decodes 13-byte CameraUtilXYQ radar frame and proximity rings`() {
+        val clear = ParkingRadarState.CLEAR_VALUE.toByte()
+        val payload = byteArrayOf(
+            0,
+            clear, 120.toByte(), 70.toByte(), 24.toByte(), clear, clear,
+            clear, clear, 48.toByte(), 150.toByte(), clear, clear,
+        )
+        val radar = TelemetryDecoder.decodeRadarInfoFrame(payload, elapsedRealtimeMs = 99_000L)
+        assertNotNull(radar)
+        radar!!
+        assertEquals(120, radar.frontLeft)
+        assertEquals(70, radar.frontCenterLeft)
+        assertEquals(24, radar.frontCenterRight)
+        assertEquals(ParkingRadarState.CLEAR_VALUE, radar.frontRight)
+        assertEquals(48, radar.rearCenterLeft)
+        assertEquals(150, radar.rearCenterRight)
+        assertTrue(radar.hasAnyObstacle)
+        assertEquals(6, ParkingRadarState.proximityLevel(24))
+        assertEquals(5, ParkingRadarState.proximityLevel(48))
+        assertEquals(4, ParkingRadarState.proximityLevel(70))
+        assertEquals(2, ParkingRadarState.proximityLevel(120))
+        assertEquals(1, ParkingRadarState.proximityLevel(150))
+        assertEquals(0, ParkingRadarState.proximityLevel(ParkingRadarState.CLEAR_VALUE))
+    }
+
+    @Test
+    fun `decodes CameraUtilXYQ wheel track bit 7 direction and magnitude`() {
+        // Right turn 22 steps (bit 7 = 0)
+        assertEquals(22, TelemetryDecoder.decodeWheelTrackSteps(22))
+        // Left turn 19 steps (bit 7 = 1 -> 0x80 | 19)
+        assertEquals(-19, TelemetryDecoder.decodeWheelTrackSteps(0x80 or 19))
+        // Clamps above MAX_STEERING_STEPS (38)
+        assertEquals(-38, TelemetryDecoder.decodeWheelTrackSteps(0x80 or 60))
     }
 }
