@@ -22,8 +22,10 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -70,7 +72,7 @@ import kotlinx.coroutines.delay
 
 internal const val CLIMATE_PANEL_AUTO_HIDE_MS = 5_000L
 private const val MAX_FAN_SEGMENTS = 12
-private const val CABIN_ASPECT_RATIO = 817f / 590f
+private const val CABIN_ASPECT_RATIO = 713f / 542f
 
 private val StageDeepBg = Color(0xFF04070D)
 private val StageCenterBg = Color(0xFF0A1420)
@@ -178,7 +180,7 @@ internal fun ClimateMapPanel(
             ),
         )
 
-        Box(
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
                 .clip(cardShape)
@@ -190,171 +192,168 @@ internal fun ClimateMapPanel(
                 .drawBehind {
                     drawClimateStageAtmosphere(accent = accent, powerOn = climate.powerOn)
                 }
-                .border(1.25.dp, borderBrush, cardShape)
-                .padding(
-                    start = if (compact) 12.dp else 16.dp,
-                    end = if (compact) 8.dp else 10.dp,
-                    top = if (compact) 6.dp else 8.dp,
-                    bottom = if (compact) 6.dp else 10.dp,
-                ),
+                .border(1.25.dp, borderBrush, cardShape),
         ) {
-            Row(
-                modifier = Modifier.fillMaxSize(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 6.dp),
+            val cardWidth = maxWidth
+            val cardHeight = maxHeight
+            val leftColWidth = cardWidth * .37f
+            val rightZoneWidth = cardWidth - leftColWidth
+
+            // Full-bleed cabin cutaway anchored to the right edge so the sport seat continues
+            // cleanly off-frame instead of floating as a cutout inside the card.
+            val cabinHeight = (cardHeight * if (compact) .70f else .74f)
+                .coerceAtMost(cardWidth * .56f)
+            val cabinWidth = cabinHeight * CABIN_ASPECT_RATIO
+            val rightBleed = cabinWidth * .13f
+            CabinAirflowStage(
+                airflow = airflow,
+                powerOn = climate.powerOn,
+                accent = accent,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(top = if (compact) 18.dp else 28.dp)
+                    .offset(x = rightBleed)
+                    .size(width = cabinWidth, height = cabinHeight),
+            )
+
+            // Left block (37%): centered temperature, glowing divider, pill fan bar, large fan speed + AUTO below
+            Column(
+                modifier = Modifier
+                    .align(Alignment.CenterStart)
+                    .width(leftColWidth)
+                    .fillMaxHeight()
+                    .padding(
+                        start = if (compact) 14.dp else 20.dp,
+                        end = if (compact) 4.dp else 8.dp,
+                    ),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
             ) {
-                // Left block (34%): centered temperature, glowing divider, pill fan bar, large fan speed + AUTO below
-                Column(
+                val tempText = if (!climate.powerOn) {
+                    stringResource(R.string.climate_badge_off)
+                } else {
+                    temperature?.format(locale) ?: "—"
+                }
+                Text(
+                    text = tempText,
+                    color = if (climate.powerOn) Color.White else Color.White.copy(alpha = .45f),
+                    fontSize = if (compact) 52.sp else 74.sp,
+                    lineHeight = if (compact) 52.sp else 74.sp,
+                    fontWeight = FontWeight.Medium,
+                    fontFamily = tokens.numberFamily,
+                    style = TightTextStyle,
+                    maxLines = 1,
+                )
+
+                Spacer(Modifier.height(if (compact) 12.dp else 18.dp))
+
+                // Luminous tapered divider under temperature
+                Box(
                     modifier = Modifier
-                        .weight(.34f)
-                        .fillMaxHeight(),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center,
+                        .fillMaxWidth(.76f)
+                        .height(2.dp)
+                        .background(
+                            Brush.horizontalGradient(
+                                colors = listOf(
+                                    Color.Transparent,
+                                    accent.copy(alpha = if (climate.powerOn) .85f else .25f),
+                                    Color.Transparent,
+                                ),
+                            ),
+                        ),
+                )
+
+                Spacer(Modifier.height(if (compact) 16.dp else 22.dp))
+
+                // Pill-enclosed 12-segment skewed velocity bar
+                FanSpeedCapsuleBar(
+                    level = if (climate.powerOn) fanSpeed else 0,
+                    accentColor = accent,
+                    modifier = Modifier
+                        .fillMaxWidth(.92f)
+                        .height(if (compact) 28.dp else 34.dp),
+                )
+
+                Spacer(Modifier.height(if (compact) 14.dp else 20.dp))
+
+                // Large fan icon, speed number and AUTO pill centered below the bar
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(if (compact) 10.dp else 12.dp),
                 ) {
-                    val tempText = if (!climate.powerOn) {
-                        stringResource(R.string.climate_badge_off)
-                    } else {
-                        temperature?.format(locale) ?: "—"
-                    }
+                    ClimateFanBadge(
+                        color = if (climate.powerOn) accent else Color.White.copy(alpha = .32f),
+                        active = climate.powerOn,
+                        modifier = Modifier.size(if (compact) 34.dp else 40.dp),
+                    )
+
                     Text(
-                        text = tempText,
+                        text = when {
+                            !climate.powerOn -> "0"
+                            fanAuto && fanSpeed == 0 -> stringResource(R.string.climate_badge_auto)
+                            else -> fanSpeed.toString()
+                        },
                         color = if (climate.powerOn) Color.White else Color.White.copy(alpha = .45f),
-                        fontSize = if (compact) 52.sp else 72.sp,
-                        lineHeight = if (compact) 52.sp else 72.sp,
-                        fontWeight = FontWeight.Medium,
+                        fontSize = if (compact) 30.sp else 38.sp,
+                        lineHeight = if (compact) 30.sp else 38.sp,
+                        fontWeight = FontWeight.SemiBold,
                         fontFamily = tokens.numberFamily,
                         style = TightTextStyle,
                         maxLines = 1,
                     )
 
-                    Spacer(Modifier.height(if (compact) 12.dp else 18.dp))
-
-                    // Luminous tapered divider under temperature
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth(.78f)
-                            .height(2.dp)
-                            .background(
-                                Brush.horizontalGradient(
-                                    colors = listOf(
-                                        Color.Transparent,
-                                        accent.copy(alpha = if (climate.powerOn) .85f else .25f),
-                                        Color.Transparent,
-                                    ),
-                                ),
-                            ),
-                    )
-
-                    Spacer(Modifier.height(if (compact) 16.dp else 22.dp))
-
-                    // Pill-enclosed 12-segment skewed velocity bar
-                    FanSpeedCapsuleBar(
-                        level = if (climate.powerOn) fanSpeed else 0,
-                        accentColor = accent,
-                        modifier = Modifier
-                            .fillMaxWidth(.94f)
-                            .height(if (compact) 28.dp else 34.dp),
-                    )
-
-                    Spacer(Modifier.height(if (compact) 14.dp else 20.dp))
-
-                    // Large fan icon, speed number and AUTO pill centered below the bar
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(if (compact) 10.dp else 12.dp),
-                    ) {
-                        ClimateFanBadge(
-                            color = if (climate.powerOn) accent else Color.White.copy(alpha = .32f),
-                            active = climate.powerOn,
-                            modifier = Modifier.size(if (compact) 34.dp else 40.dp),
-                        )
-
-                        Text(
-                            text = when {
-                                !climate.powerOn -> "0"
-                                fanAuto && fanSpeed == 0 -> stringResource(R.string.climate_badge_auto)
-                                else -> fanSpeed.toString()
-                            },
-                            color = if (climate.powerOn) Color.White else Color.White.copy(alpha = .45f),
-                            fontSize = if (compact) 30.sp else 38.sp,
-                            lineHeight = if (compact) 30.sp else 38.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            fontFamily = tokens.numberFamily,
-                            style = TightTextStyle,
-                            maxLines = 1,
-                        )
-
-                        if (fanAuto && fanSpeed > 0) {
-                            ClimateModePill(
-                                label = stringResource(R.string.climate_badge_auto),
-                                accent = accent,
-                                highlighted = true,
-                                compact = compact,
-                            )
-                        }
-                    }
-                }
-
-                // Right block (66%): generous cabin cutaway with luminous airflow + centered mode pills underneath
-                Column(
-                    modifier = Modifier
-                        .weight(.66f)
-                        .fillMaxHeight(),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    BoxWithConstraints(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxWidth(),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        val fitWidth = minOf(maxWidth, maxHeight * CABIN_ASPECT_RATIO)
-                        val fitHeight = fitWidth / CABIN_ASPECT_RATIO
-                        CabinAirflowStage(
-                            airflow = airflow,
-                            powerOn = climate.powerOn,
+                    if (fanAuto && fanSpeed > 0) {
+                        ClimateModePill(
+                            label = stringResource(R.string.climate_badge_auto),
                             accent = accent,
-                            modifier = Modifier.size(width = fitWidth, height = fitHeight),
+                            highlighted = true,
+                            compact = compact,
                         )
                     }
+                }
+            }
 
-                    Spacer(Modifier.height(if (compact) 2.dp else 4.dp))
-
-                    // Subtle glowing floor accent line separating the cabin from the mode pills
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth(.82f)
-                            .height(1.dp)
-                            .background(
-                                Brush.horizontalGradient(
-                                    colors = listOf(
-                                        Color.Transparent,
-                                        accent.copy(alpha = if (climate.powerOn) .52f else .16f),
-                                        Color.Transparent,
-                                    ),
+            // Bottom-right mode strip centered under the cabin with generous bottom breathing room
+            Column(
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .width(rightZoneWidth)
+                    .padding(bottom = if (compact) 12.dp else 20.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(.76f)
+                        .height(1.dp)
+                        .background(
+                            Brush.horizontalGradient(
+                                colors = listOf(
+                                    Color.Transparent,
+                                    accent.copy(alpha = if (climate.powerOn) .52f else .16f),
+                                    Color.Transparent,
                                 ),
                             ),
-                    )
+                        ),
+                )
 
-                    Spacer(Modifier.height(if (compact) 4.dp else 6.dp))
+                Spacer(Modifier.height(if (compact) 8.dp else 12.dp))
 
-                    // Active climate mode pills centered under the right block
-                    ClimateRightModeStrip(
-                        climate = climate,
-                        accent = accent,
-                        compact = compact,
-                    )
-                }
+                ClimateRightModeStrip(
+                    climate = climate,
+                    accent = accent,
+                    compact = compact,
+                )
             }
 
             // Quiet circular dismiss control floating top-right
             Box(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
-                    .size(34.dp)
+                    .padding(10.dp)
+                    .size(32.dp)
                     .clip(CircleShape)
-                    .background(Color.White.copy(alpha = .06f))
-                    .border(1.dp, accent.copy(alpha = .38f), CircleShape)
+                    .background(StageDeepBg.copy(alpha = .58f))
+                    .border(1.dp, accent.copy(alpha = .42f), CircleShape)
                     .clickable(onClick = onClose),
                 contentAlignment = Alignment.Center,
             ) {
@@ -465,19 +464,19 @@ private fun CabinAirflowStage(
             val showDown = powerOn && (airflow.down || (airflow.auto && !airflow.up && !airflow.front))
             val hintColor = Color.White.copy(alpha = if (powerOn) .07f else .03f)
 
-            // 1. Arriba (windshield defroster)
+            // 1. Arriba (top dash defroster vent)
             drawAirflowRibbon(
-                start = pt(.20f, .36f),
-                control = pt(.31f, .24f),
-                end = pt(.48f, .14f),
+                start = pt(.10f, .29f),
+                control = pt(.23f, .16f),
+                end = pt(.42f, .06f),
                 color = if (showUp) accent else hintColor,
                 active = showUp,
             )
             if (showUp) {
                 drawAirflowRibbon(
-                    start = pt(.24f, .37f),
-                    control = pt(.36f, .27f),
-                    end = pt(.52f, .19f),
+                    start = pt(.15f, .31f),
+                    control = pt(.29f, .20f),
+                    end = pt(.47f, .12f),
                     color = accent.copy(alpha = .82f),
                     active = true,
                     scale = .82f,
@@ -486,17 +485,17 @@ private fun CabinAirflowStage(
 
             // 2. De frente (center dash vent toward driver)
             drawAirflowRibbon(
-                start = pt(.28f, .44f),
-                control = pt(.45f, .41f),
-                end = pt(.64f, .34f),
+                start = pt(.18f, .40f),
+                control = pt(.39f, .37f),
+                end = pt(.62f, .30f),
                 color = if (showFront) accent else hintColor,
                 active = showFront,
             )
             if (showFront) {
                 drawAirflowRibbon(
-                    start = pt(.28f, .48f),
-                    control = pt(.45f, .46f),
-                    end = pt(.62f, .42f),
+                    start = pt(.18f, .44f),
+                    control = pt(.39f, .43f),
+                    end = pt(.60f, .39f),
                     color = accent.copy(alpha = .82f),
                     active = true,
                     scale = .82f,
@@ -505,17 +504,17 @@ private fun CabinAirflowStage(
 
             // 3. Abajo (footwell vent toward pedals)
             drawAirflowRibbon(
-                start = pt(.23f, .64f),
-                control = pt(.27f, .74f),
-                end = pt(.23f, .86f),
+                start = pt(.14f, .62f),
+                control = pt(.18f, .73f),
+                end = pt(.14f, .86f),
                 color = if (showDown) accent else hintColor,
                 active = showDown,
             )
             if (showDown) {
                 drawAirflowRibbon(
-                    start = pt(.27f, .63f),
-                    control = pt(.33f, .71f),
-                    end = pt(.34f, .81f),
+                    start = pt(.18f, .61f),
+                    control = pt(.25f, .70f),
+                    end = pt(.27f, .81f),
                     color = accent.copy(alpha = .82f),
                     active = true,
                     scale = .82f,

@@ -437,11 +437,13 @@ private fun DistanceCallout(
             text = label,
             color = Color.White.copy(alpha = .76f),
             fontSize = 11.sp,
+            lineHeight = 12.sp,
             fontWeight = FontWeight.SemiBold,
             fontFamily = tokens.labelFamily,
             letterSpacing = 1.1.sp,
+            style = TightTextStyle,
         )
-        Spacer(Modifier.height(5.dp))
+        Spacer(Modifier.height(1.dp))
         Text(
             text = valueText,
             color = if (maxLevel > 0) accent else Color.White.copy(alpha = .62f),
@@ -468,18 +470,18 @@ private fun DrawScope.drawCalloutLeader(
     // Soft luminous glow under the callout line
     drawPath(
         path = path,
-        color = color.copy(alpha = .24f),
-        style = Stroke(width = 4.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
+        color = color.copy(alpha = .26f),
+        style = Stroke(width = 6.5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
     )
     drawPath(
         path = path,
-        color = color.copy(alpha = .92f),
-        style = Stroke(width = 1.4.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
+        color = color.copy(alpha = .94f),
+        style = Stroke(width = 2.4.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
     )
-    // Target ring dot on the bumper / closest active sensor
-    drawCircle(color = color.copy(alpha = .28f), radius = 6.dp.toPx(), center = target)
-    drawCircle(color = PdcStageDeepBg, radius = 3.2.dp.toPx(), center = target)
-    drawCircle(color = color, radius = 3.2.dp.toPx(), center = target, style = Stroke(1.5.dp.toPx()))
+    // Target ring dot on the center of the bumper
+    drawCircle(color = color.copy(alpha = .32f), radius = 7.dp.toPx(), center = target)
+    drawCircle(color = PdcStageDeepBg, radius = 3.8.dp.toPx(), center = target)
+    drawCircle(color = color, radius = 3.8.dp.toPx(), center = target, style = Stroke(2.dp.toPx()))
 }
 
 private fun DrawScope.drawWedgeRadarDome(
