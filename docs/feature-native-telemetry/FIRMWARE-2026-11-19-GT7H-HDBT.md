@@ -291,6 +291,68 @@ adb shell getprop ro.boot.slot_suffix
    (`00/A1/13`) y radar PDC (`00/A1/14`, `00/A1/15`), que en modo normal solo
    entran a `MipiModeUtil`/`CameraUtilLD`.
 
+### Cámara de marcha atrás, modos `KESAIWEI_SYS_CAMERA_SELECTION` y sensores PDC
+
+Análisis exacto en `EventCenter` (`EventService.java`, `MipiModeUtil.java`,
+`MipiViewReverse.java`, `MipiViewOriginal.java`, `CameraUtilXYQ.java`,
+`CameraUtilLD.java`) y `NaviSettings` (`FragmentSystemSet_BackCar.java`):
+
+#### Qué abre el panel de marcha atrás/PDC en modo `0` (por defecto)
+- **Es un overlay Android `WindowManager` (`type = 2009`) dentro de `EventCenter`
+  (`MipiViewReverse`),** no conmutación hardware `lt9211` ni `fibo_auto_frvc`
+  (que solo actúa en arranque temprano antes de Android).
+- Flujo exacto: MCU envía `00/11/01` (`b[5]=1`) → `EventService.onCmdKSW0x00_0x11_0x01Event()`
+  → `backcarConnected_KeSaiWei(true)` → `MipiModeUtil.startMode(MODE_REVERSE)` →
+  `MipiViewReverse.showView()`.
+- En perfil Audi (`mUiIndex == 4 || mIsUgAudi`), infla `layout_audi_mipi_screen_reverse*.xml`:
+  izquierda `TextureView` (cámara) + `CustomTrackView` (líneas de volante);
+  derecha `layoutRadar` (`CustomFrontRadarView` + `CustomRearRadarView`).
+
+#### Significado de todos los valores de `KESAIWEI_SYS_CAMERA_SELECTION`
+
+| Valor | Opción en `NaviSettings` | Constante `MipiReverseParam` | Comportamiento en `EventCenter` |
+|---:|---|---|---|
+| `0` | Cámara aftermarket *(por defecto)* | `CAMERA_AFTER_INSTALL` | `00/11/01` abre `MipiViewReverse` (vídeo cámara + líneas + PDC). Sin broadcasts PDC/volante. |
+| `1` | Cámara original | `CAMERA_ORIGINAL` | `00/11/03` abre `MipiViewOriginal` (vídeo LVDS OEM, sin overlay PDC Android). Sin broadcasts PDC/volante. |
+| `2` | Cámara 360 externa | `CAMERA_EXTRA_360` | `00/11/02` abre `MipiViewReverse`. Sin broadcasts PDC/volante. |
+| `3` | Android 360 (`com.ivicar.avm`) | `CAMERA_ANDROID_360` | Ignora `00/11/01..03`; la marcha atrás la dispara `00/A1/10` (`mGearType == 3`) hacia `com.ivicar.avm` (`ZXW_ACTION_ENTER_REVERSE_IMAGE`). **Único modo** que instancia `CameraUtilXYQ` (al arrancar `EventService`, requiere reinicio) y emite broadcasts PDC/volante. |
+
+#### Ruta de `00/A1/13..16`, tecla `P` y claves `SysVar` relacionadas
+- **`00/A1/13` (volante), `00/A1/14` (PDC delantero) y `00/A1/15` (PDC trasero):**
+  en modos `0/1/2` van únicamente a `MipiViewReverse` (sin ningún método AIDL
+  ni broadcast público). Solo en modo `3` (con `SDK_INT != 31`) `CameraUtilXYQ`
+  emite `com.szchoiceway.eventcenter.EventUtils.MCU_CAR_CAN_RADAR_INFO` (hasta
+  12 sensores) y `com.choiceway.eventcenter.EventUtils.ZXW_CAN_WHEEL_TRACK_EVT`.
+- **`00/A1/16` (radar auxiliar):** únicamente llama a
+  `CameraUtilXYQ.showSupportRadar(z)` → broadcast
+  `com.szchoiceway.action.AUXILIARY_RADAR` (solo en modo `3`; ignorado en `0/1/2`).
+- **Tecla `P` (`00/A1/10` bit `0x04`) y `00/A1/14-15` fuera de marcha atrás:**
+  `EventCenter` no abre `MipiViewReverse` ni emite broadcasts por sí solo;
+  `MipiViewReverse.setFrontRadarData`/`setRearRadarData` solo refrescan la UI si
+  el overlay ya estaba abierto (`mAddView == true`). Cualquier cambio de pantalla
+  al pulsar `P` lo decide el MCU enviando `00/11/01`/`03` o `00/A1/1A` (`b[5]=2`).
+- **Claves de configuración comprobadas:**
+  - `KESAIWEI_SYS_RADAR` (`0`/`1`): solo oculta/muestra `layoutRadar` dentro de
+    `MipiViewReverse` (no suprime el overlay ni publica PDC).
+  - `KESAIWEI_SYS_REVERSING_TRACK` (`0`/`1`): solo oculta/muestra las líneas de
+    trayectoria dentro de `MipiViewReverse`.
+  - `KSW_ORIGINAL_RADAR_REVERSE`: reenvía `00/70` subcomando `39` al MCU; no
+    publica PDC hacia Android.
+  - No existe ninguna clave `SysVar` ni método `IEventService` que publique PDC
+    en modo `0/1/2` ni que suprima `MipiViewReverse` en modo `0`.
+
+#### Implicaciones prácticas para integrar PDC en `a5-launcher`
+- **Si el coche tiene cámara trasera aftermarket (modo `0`):** no se puede
+  recibir PDC en `a5-launcher` ni evitar `MipiViewReverse` mediante ajustes
+  stock sin perder la cámara trasera (cambiar a modo `3` desactiva `MipiViewReverse`
+  y lanza `com.ivicar.avm`).
+- **Si el coche NO tiene cámara trasera (solo sensores PDC):** cambiar a modo
+  `3` (`Android360`, reiniciando para que `EventService` cree `CameraUtilXYQ`)
+  y deshabilitar `com.ivicar.avm` (`pm disable-user`) evitaría `MipiViewReverse`
+  y habilitaría los broadcasts `MCU_CAR_CAN_RADAR_INFO`, `ZXW_CAN_WHEEL_TRACK_EVT`
+  y `AUXILIARY_RADAR` para dibujarlos integrados en el espacio del mapa de
+  `a5-launcher` (requiere validar en el coche que `com.ivicar.avm` no interfiera).
+
 ---
 
 ## 5. Actualización OTA conservando nuestro software y datos

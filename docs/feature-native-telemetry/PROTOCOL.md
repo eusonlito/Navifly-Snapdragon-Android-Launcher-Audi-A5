@@ -190,3 +190,12 @@ txn `120`, `getGearType` txn `154`) y documenta canales adicionales ya públicos
   `ZXW_CAN_KEY_EVT` (`ZXW_CAN_KEY_EVT_EXTRA`) para botones físicos.
 - **`00/A1/1C` y `00/A1/1E` (climatización delantera y trasera):** se difunden
   en crudo mediante `ZXW_ACTION_SEND_MCU_DATA_FROM_EVENTCENTER` (`"data"`).
+  El byte `b[6]` codifica las direcciones del aire por zona (`0x80`/`0x40`/`0x20`/`0x10`
+  izquierda arriba/frente/abajo/auto; `0x08`/`0x04`/`0x02`/`0x01` derecha) y
+  `b[5] & 0x10` indica menú de clima activo (`mAirMenuOn`).
+- **Cámara trasera y PDC (`00/11/01..03`, `00/A1/13..16`):** el panel de marcha
+  atrás en modo `KESAIWEI_SYS_CAMERA_SELECTION=0` es el overlay `MipiViewReverse`
+  (`WindowManager` tipo `2009`) de `EventCenter`. Los broadcasts `MCU_CAR_CAN_RADAR_INFO`,
+  `ZXW_CAN_WHEEL_TRACK_EVT` y `AUXILIARY_RADAR` solo se emiten en modo `3`
+  (`Android360`, vía `CameraUtilXYQ`); el detalle completo de los 4 modos y la
+  tecla `P` queda documentado en [FIRMWARE-2026-11-19-GT7H-HDBT.md](FIRMWARE-2026-11-19-GT7H-HDBT.md).
