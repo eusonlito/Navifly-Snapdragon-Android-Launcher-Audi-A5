@@ -204,7 +204,7 @@ internal fun ClimateMapPanel(
             val cabinHeight = (cardHeight * if (compact) .60f else .64f)
                 .coerceAtMost(cardWidth * .52f)
             val cabinWidth = cabinHeight * CABIN_ASPECT_RATIO
-            val rightBleed = cabinWidth * .12f
+            val rightBleed = cabinWidth * .04f
             val cabinVisualBottom = (cardHeight + cabinHeight * .88f) / 2f
             val bottomZoneHeight = (cardHeight - cabinVisualBottom)
                 .coerceAtLeast(if (compact) 46.dp else 64.dp)
