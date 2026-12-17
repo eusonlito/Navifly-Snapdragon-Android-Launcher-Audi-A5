@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -56,9 +57,6 @@ import com.lito.a5launcher.R
 import com.lito.a5launcher.model.ParkingRadarState
 import com.lito.a5launcher.ui.home.LocalHomeTokens
 import com.lito.a5launcher.ui.home.TightTextStyle
-import kotlin.math.PI
-import kotlin.math.cos
-import kotlin.math.sin
 
 private val PdcStageDeepBg = Color(0xFF04070D)
 private val PdcStageCenterBg = Color(0xFF09131F)
@@ -139,12 +137,6 @@ internal fun ParkingRadarMapPanel(
     val maxRearLevel = rearLevels.maxOrNull() ?: 0
     val minFrontCm = radar.frontSensors.filter(ParkingRadarState::isObstacle).minOrNull()
     val minRearCm = radar.rearSensors.filter(ParkingRadarState::isObstacle).minOrNull()
-    val closestFrontSector = remember(frontLevels) {
-        frontLevels.indices.maxByOrNull { frontLevels[it] }?.takeIf { frontLevels[it] > 0 }
-    }
-    val closestRearSector = remember(rearLevels) {
-        rearLevels.indices.maxByOrNull { rearLevels[it] }?.takeIf { rearLevels[it] > 0 }
-    }
 
     BoxWithConstraints(
         modifier = modifier
@@ -155,6 +147,10 @@ internal fun ParkingRadarMapPanel(
     ) {
         val panelHeight = maxHeight
         val compact = maxWidth < 520.dp || panelHeight < 290.dp
+        val calloutHorizontalPadding = 22.dp
+        val calloutWidth = 136.dp
+        val frontCalloutBaseY = panelHeight * .245f
+        val rearCalloutBaseY = panelHeight * .815f
         val cardShape = RoundedCornerShape(22.dp)
         val borderBrush = Brush.linearGradient(
             colors = listOf(
@@ -307,71 +303,6 @@ internal fun ParkingRadarMapPanel(
                             )
                         }
                     }
-
-                    // Precision Audi leader callout lines pointing to front & rear bumpers / closest arc
-                    if (!compact) {
-                        val frontLineColor = if (maxFrontLevel > 0) {
-                            pdcRingColor(maxFrontLevel)
-                        } else {
-                            PdcFarColor.copy(alpha = .42f)
-                        }
-                        val frontTargetAngleDeg = when (closestFrontSector) {
-                            0 -> -123f
-                            1 -> -101f
-                            2 -> -79f
-                            3 -> -57f
-                            else -> -104f
-                        }
-                        val frontTargetR = if (maxFrontLevel > 0) {
-                            val ringIdx = (ParkingRadarState.MAX_PROXIMITY_LEVEL - maxFrontLevel).coerceIn(0, 5)
-                            innerRadarR + ringIdx * ringStep
-                        } else {
-                            carH * .50f
-                        }
-                        val frontTarget = pointOnCircle(cx, cy, frontTargetR, frontTargetAngleDeg)
-                        val frontStartY = size.height * .275f
-                        val frontElbow = Offset(
-                            x = (cx - sonarRingR * .34f).coerceAtMost(frontTarget.x - 16.dp.toPx()),
-                            y = frontStartY,
-                        )
-                        drawCalloutLeader(
-                            start = Offset(size.width * .19f, frontStartY),
-                            elbow = frontElbow,
-                            target = frontTarget,
-                            color = frontLineColor,
-                        )
-
-                        val rearLineColor = if (maxRearLevel > 0) {
-                            pdcRingColor(maxRearLevel)
-                        } else {
-                            PdcFarColor.copy(alpha = .42f)
-                        }
-                        val rearTargetAngleDeg = when (closestRearSector) {
-                            0 -> 123f
-                            1 -> 101f
-                            2 -> 79f
-                            3 -> 57f
-                            else -> 76f
-                        }
-                        val rearTargetR = if (maxRearLevel > 0) {
-                            val ringIdx = (ParkingRadarState.MAX_PROXIMITY_LEVEL - maxRearLevel).coerceIn(0, 5)
-                            innerRadarR + ringIdx * ringStep
-                        } else {
-                            carH * .50f
-                        }
-                        val rearTarget = pointOnCircle(cx, cy, rearTargetR, rearTargetAngleDeg)
-                        val rearStartY = size.height * .665f
-                        val rearElbow = Offset(
-                            x = (cx + sonarRingR * .34f).coerceAtLeast(rearTarget.x + 16.dp.toPx()),
-                            y = rearStartY,
-                        )
-                        drawCalloutLeader(
-                            start = Offset(size.width * .80f, rearStartY),
-                            elbow = rearElbow,
-                            target = rearTarget,
-                            color = rearLineColor,
-                        )
-                    }
                 }
 
                 // Studio top-down Audi A5 Coupé render
@@ -381,6 +312,53 @@ internal fun ParkingRadarMapPanel(
                     contentScale = ContentScale.Fit,
                     modifier = Modifier.size(width = carWidthDp, height = carHeightDp),
                 )
+
+                // Precision Audi leader lines drawn above the car so the target rings sit crisply
+                // on the exact center of the front and rear bumpers.
+                if (!compact) {
+                    Canvas(Modifier.fillMaxSize()) {
+                        val cx = size.width / 2f
+                        val cy = size.height / 2f
+                        val carH = carHeightDp.toPx()
+                        val carW = carWidthDp.toPx()
+                        val carTop = cy - carH / 2f
+                        val carBottom = cy + carH / 2f
+
+                        val frontLineColor = if (maxFrontLevel > 0) {
+                            pdcRingColor(maxFrontLevel)
+                        } else {
+                            PdcFarColor.copy(alpha = .45f)
+                        }
+                        val frontBaseY = frontCalloutBaseY.toPx()
+                        val frontStartX = calloutHorizontalPadding.toPx()
+                        val frontElbowX = (cx - carW * .95f)
+                            .coerceAtLeast(frontStartX + calloutWidth.toPx() + 8.dp.toPx())
+                        val frontTarget = Offset(cx, carTop + 2.dp.toPx())
+                        drawCalloutLeader(
+                            start = Offset(frontStartX, frontBaseY),
+                            elbow = Offset(frontElbowX, frontBaseY),
+                            target = frontTarget,
+                            color = frontLineColor,
+                        )
+
+                        val rearLineColor = if (maxRearLevel > 0) {
+                            pdcRingColor(maxRearLevel)
+                        } else {
+                            PdcFarColor.copy(alpha = .45f)
+                        }
+                        val rearBaseY = rearCalloutBaseY.toPx()
+                        val rearStartX = size.width - calloutHorizontalPadding.toPx()
+                        val rearElbowX = (cx + carW * .95f)
+                            .coerceAtMost(rearStartX - calloutWidth.toPx() - 8.dp.toPx())
+                        val rearTarget = Offset(cx, carBottom - 2.dp.toPx())
+                        drawCalloutLeader(
+                            start = Offset(rearStartX, rearBaseY),
+                            elbow = Offset(rearElbowX, rearBaseY),
+                            target = rearTarget,
+                            color = rearLineColor,
+                        )
+                    }
+                }
             }
 
             // Quiet circular dismiss button top-right
@@ -403,27 +381,37 @@ internal fun ParkingRadarMapPanel(
                 )
             }
 
-            // Anchored front & rear distance callouts aligned with the leader lines
+            // Centered front & rear distance callouts resting directly on top of their leader lines
             if (!compact) {
-                DistanceCallout(
-                    label = stringResource(R.string.pdc_front_label).uppercase(locale),
-                    closestCm = minFrontCm,
-                    maxLevel = maxFrontLevel,
-                    alignEnd = false,
+                Box(
                     modifier = Modifier
                         .align(Alignment.TopStart)
-                        .padding(start = 28.dp, top = panelHeight * .185f),
-                )
+                        .height(frontCalloutBaseY)
+                        .padding(start = calloutHorizontalPadding, bottom = 7.dp),
+                    contentAlignment = Alignment.BottomCenter,
+                ) {
+                    DistanceCallout(
+                        label = stringResource(R.string.pdc_front_label).uppercase(locale),
+                        closestCm = minFrontCm,
+                        maxLevel = maxFrontLevel,
+                        modifier = Modifier.width(calloutWidth),
+                    )
+                }
 
-                DistanceCallout(
-                    label = stringResource(R.string.pdc_rear_label).uppercase(locale),
-                    closestCm = minRearCm,
-                    maxLevel = maxRearLevel,
-                    alignEnd = true,
+                Box(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
-                        .padding(end = 28.dp, top = panelHeight * .575f),
-                )
+                        .height(rearCalloutBaseY)
+                        .padding(end = calloutHorizontalPadding, bottom = 7.dp),
+                    contentAlignment = Alignment.BottomCenter,
+                ) {
+                    DistanceCallout(
+                        label = stringResource(R.string.pdc_rear_label).uppercase(locale),
+                        closestCm = minRearCm,
+                        maxLevel = maxRearLevel,
+                        modifier = Modifier.width(calloutWidth),
+                    )
+                }
             }
         }
     }
@@ -434,7 +422,6 @@ private fun DistanceCallout(
     label: String,
     closestCm: Int?,
     maxLevel: Int,
-    alignEnd: Boolean,
     modifier: Modifier = Modifier,
 ) {
     val tokens = LocalHomeTokens.current
@@ -444,7 +431,7 @@ private fun DistanceCallout(
 
     Column(
         modifier = modifier,
-        horizontalAlignment = if (alignEnd) Alignment.End else Alignment.Start,
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Text(
             text = label,
@@ -465,14 +452,6 @@ private fun DistanceCallout(
             style = TightTextStyle,
         )
     }
-}
-
-private fun pointOnCircle(cx: Float, cy: Float, radius: Float, angleDeg: Float): Offset {
-    val rad = angleDeg * PI / 180.0
-    return Offset(
-        x = cx + (cos(rad) * radius).toFloat(),
-        y = cy + (sin(rad) * radius).toFloat(),
-    )
 }
 
 private fun DrawScope.drawCalloutLeader(

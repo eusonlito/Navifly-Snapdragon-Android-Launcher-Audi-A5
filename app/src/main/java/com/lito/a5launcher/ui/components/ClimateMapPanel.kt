@@ -191,17 +191,22 @@ internal fun ClimateMapPanel(
                     drawClimateStageAtmosphere(accent = accent, powerOn = climate.powerOn)
                 }
                 .border(1.25.dp, borderBrush, cardShape)
-                .padding(horizontal = if (compact) 16.dp else 28.dp, vertical = if (compact) 12.dp else 18.dp),
+                .padding(
+                    start = if (compact) 12.dp else 16.dp,
+                    end = if (compact) 8.dp else 10.dp,
+                    top = if (compact) 6.dp else 8.dp,
+                    bottom = if (compact) 6.dp else 10.dp,
+                ),
         ) {
             Row(
                 modifier = Modifier.fillMaxSize(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(if (compact) 12.dp else 20.dp),
+                horizontalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 6.dp),
             ) {
-                // Left block (44%): centered temperature, glowing divider, pill fan bar, large fan speed + AUTO below
+                // Left block (34%): centered temperature, glowing divider, pill fan bar, large fan speed + AUTO below
                 Column(
                     modifier = Modifier
-                        .weight(.44f)
+                        .weight(.34f)
                         .fillMaxHeight(),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center,
@@ -214,8 +219,8 @@ internal fun ClimateMapPanel(
                     Text(
                         text = tempText,
                         color = if (climate.powerOn) Color.White else Color.White.copy(alpha = .45f),
-                        fontSize = if (compact) 56.sp else 78.sp,
-                        lineHeight = if (compact) 56.sp else 78.sp,
+                        fontSize = if (compact) 52.sp else 72.sp,
+                        lineHeight = if (compact) 52.sp else 72.sp,
                         fontWeight = FontWeight.Medium,
                         fontFamily = tokens.numberFamily,
                         style = TightTextStyle,
@@ -227,7 +232,7 @@ internal fun ClimateMapPanel(
                     // Luminous tapered divider under temperature
                     Box(
                         modifier = Modifier
-                            .fillMaxWidth(.72f)
+                            .fillMaxWidth(.78f)
                             .height(2.dp)
                             .background(
                                 Brush.horizontalGradient(
@@ -240,15 +245,15 @@ internal fun ClimateMapPanel(
                             ),
                     )
 
-                    Spacer(Modifier.height(if (compact) 16.dp else 24.dp))
+                    Spacer(Modifier.height(if (compact) 16.dp else 22.dp))
 
                     // Pill-enclosed 12-segment skewed velocity bar
                     FanSpeedCapsuleBar(
                         level = if (climate.powerOn) fanSpeed else 0,
                         accentColor = accent,
                         modifier = Modifier
-                            .fillMaxWidth(.88f)
-                            .height(if (compact) 28.dp else 36.dp),
+                            .fillMaxWidth(.94f)
+                            .height(if (compact) 28.dp else 34.dp),
                     )
 
                     Spacer(Modifier.height(if (compact) 14.dp else 20.dp))
@@ -256,12 +261,12 @@ internal fun ClimateMapPanel(
                     // Large fan icon, speed number and AUTO pill centered below the bar
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(if (compact) 12.dp else 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(if (compact) 10.dp else 12.dp),
                     ) {
                         ClimateFanBadge(
                             color = if (climate.powerOn) accent else Color.White.copy(alpha = .32f),
                             active = climate.powerOn,
-                            modifier = Modifier.size(if (compact) 36.dp else 44.dp),
+                            modifier = Modifier.size(if (compact) 34.dp else 40.dp),
                         )
 
                         Text(
@@ -271,8 +276,8 @@ internal fun ClimateMapPanel(
                                 else -> fanSpeed.toString()
                             },
                             color = if (climate.powerOn) Color.White else Color.White.copy(alpha = .45f),
-                            fontSize = if (compact) 32.sp else 40.sp,
-                            lineHeight = if (compact) 32.sp else 40.sp,
+                            fontSize = if (compact) 30.sp else 38.sp,
+                            lineHeight = if (compact) 30.sp else 38.sp,
                             fontWeight = FontWeight.SemiBold,
                             fontFamily = tokens.numberFamily,
                             style = TightTextStyle,
@@ -290,18 +295,17 @@ internal fun ClimateMapPanel(
                     }
                 }
 
-                // Right block (56%): cabin cutaway with luminous airflow + centered mode pills underneath
+                // Right block (66%): generous cabin cutaway with luminous airflow + centered mode pills underneath
                 Column(
                     modifier = Modifier
-                        .weight(.56f)
+                        .weight(.66f)
                         .fillMaxHeight(),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     BoxWithConstraints(
                         modifier = Modifier
                             .weight(1f)
-                            .fillMaxWidth()
-                            .padding(top = 6.dp, end = 6.dp),
+                            .fillMaxWidth(),
                         contentAlignment = Alignment.Center,
                     ) {
                         val fitWidth = minOf(maxWidth, maxHeight * CABIN_ASPECT_RATIO)
@@ -314,12 +318,12 @@ internal fun ClimateMapPanel(
                         )
                     }
 
-                    Spacer(Modifier.height(if (compact) 6.dp else 10.dp))
+                    Spacer(Modifier.height(if (compact) 2.dp else 4.dp))
 
                     // Subtle glowing floor accent line separating the cabin from the mode pills
                     Box(
                         modifier = Modifier
-                            .fillMaxWidth(.86f)
+                            .fillMaxWidth(.82f)
                             .height(1.dp)
                             .background(
                                 Brush.horizontalGradient(
@@ -332,9 +336,9 @@ internal fun ClimateMapPanel(
                             ),
                     )
 
-                    Spacer(Modifier.height(if (compact) 8.dp else 12.dp))
+                    Spacer(Modifier.height(if (compact) 4.dp else 6.dp))
 
-                    // Active climate mode pills centered under the right block (50% centered feel)
+                    // Active climate mode pills centered under the right block
                     ClimateRightModeStrip(
                         climate = climate,
                         accent = accent,
@@ -599,7 +603,7 @@ private fun ClimateRightModeStrip(
     }
 
     Row(
-        modifier = Modifier.fillMaxWidth().height(if (compact) 34.dp else 44.dp),
+        modifier = Modifier.fillMaxWidth().height(if (compact) 32.dp else 38.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
         verticalAlignment = Alignment.CenterVertically,
     ) {
