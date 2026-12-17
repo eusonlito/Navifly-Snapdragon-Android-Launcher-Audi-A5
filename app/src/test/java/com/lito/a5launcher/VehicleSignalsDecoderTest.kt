@@ -7,7 +7,9 @@ import com.lito.a5launcher.functional.FunctionalEventSource
 import com.lito.a5launcher.functional.FunctionalEventTypes
 import com.lito.a5launcher.functional.FunctionalEventValue
 import com.lito.a5launcher.functional.VehicleTraceRecorder
+import com.lito.a5launcher.model.ClimateAirflow
 import com.lito.a5launcher.model.ClimateTemperature
+import com.lito.a5launcher.model.VehicleClimateState
 import com.lito.a5launcher.model.VehicleLightsState
 import com.lito.a5launcher.ui.home.LightsWitnessMode
 import com.lito.a5launcher.ui.home.resolveLightsWitnessMode
@@ -64,12 +66,13 @@ class VehicleSignalsDecoderTest {
     }
 
     @Test
-    fun `decodes 00 A1 1C front climate frame`() {
+    fun `decodes 00 A1 1C front climate frame including airflow directions and menu flag`() {
         // leftTemp=12 -> 12/2 + 15.5 = 21.5C; rightTemp=13 -> 22.0C; b9: eco(0x20)+auto(0x10)+speed(4)
+        // b6: left up(0x80)+front(0x40), right down(0x02)+auto(0x01) -> 0xC3
         val frame = byteArrayOf(
             0xF2.toByte(), 0x00, 0xA1.toByte(), 0x07, 0x1C,
-            0xC9.toByte(), // powerOn(0x80) + acOn(0x40) + frontDefrost(0x08) + sync(0x01)
-            0x00,
+            0xD9.toByte(), // powerOn(0x80) + acOn(0x40) + menuOn(0x10) + frontDefrost(0x08) + sync(0x01)
+            0xC3.toByte(),
             12,
             13,
             0x34,
@@ -83,16 +86,66 @@ class VehicleSignalsDecoderTest {
         assertTrue(climate.available)
         assertTrue(climate.powerOn)
         assertTrue(climate.acOn)
+        assertTrue(climate.menuOn)
         assertTrue(climate.frontDefrost)
         assertTrue(climate.sync)
         assertTrue(climate.eco)
         assertEquals(ClimateTemperature.Celsius(21.5), climate.leftTemp)
         assertEquals(ClimateTemperature.Celsius(22.0), climate.rightTemp)
+        assertEquals(ClimateAirflow(up = true, front = true, down = false, auto = false), climate.leftAirflow)
+        assertEquals(ClimateAirflow(up = false, front = false, down = true, auto = true), climate.rightAirflow)
         assertEquals(4, climate.leftFanSpeed)
         assertTrue(climate.leftFanAuto)
         assertEquals(5, climate.rightFanSpeed)
         assertFalse(climate.rightFanAuto)
         assertEquals(42_000L, climate.updatedAtElapsedMs)
+    }
+
+    @Test
+    fun `suppresses startup hydration popup but triggers on airflow or button adjustment`() {
+        val base = VehicleClimateState(
+            available = true,
+            powerOn = true,
+            leftTemp = ClimateTemperature.Celsius(21.0),
+            rightTemp = ClimateTemperature.Celsius(21.0),
+            leftAirflow = ClimateAirflow(front = true),
+            rightAirflow = ClimateAirflow(front = true),
+        )
+        // Initial 00/A1/1C during startup window without menuOn stays silent (interactionSequence == 0).
+        val hydrated = resolveFrontClimateUpdate(
+            current = VehicleClimateState(),
+            incoming = base,
+            hasHydratedFrontClimate = false,
+            elapsedSinceServiceStartMs = 1_200L,
+        )
+        assertEquals(0L, hydrated.interactionSequence)
+
+        // Changing airflow direction triggers the climate map panel.
+        val directionChanged = resolveFrontClimateUpdate(
+            current = hydrated,
+            incoming = base.copy(leftAirflow = ClimateAirflow(up = true, down = true)),
+            hasHydratedFrontClimate = true,
+            elapsedSinceServiceStartMs = 12_000L,
+        )
+        assertEquals(1L, directionChanged.interactionSequence)
+
+        // First 00/A1/1C arriving well after launcher startup immediately opens the panel.
+        val firstAfterStartup = resolveFrontClimateUpdate(
+            current = VehicleClimateState(),
+            incoming = base,
+            hasHydratedFrontClimate = false,
+            elapsedSinceServiceStartMs = STARTUP_CLIMATE_SUPPRESS_MS + 500L,
+        )
+        assertEquals(1L, firstAfterStartup.interactionSequence)
+
+        // Pressing an AC menu button re-triggers the panel even if settings stayed identical.
+        val menuPressed = resolveFrontClimateUpdate(
+            current = directionChanged,
+            incoming = directionChanged.copy(menuOn = true),
+            hasHydratedFrontClimate = true,
+            elapsedSinceServiceStartMs = 15_000L,
+        )
+        assertEquals(2L, menuPressed.interactionSequence)
     }
 
     @Test

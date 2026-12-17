@@ -159,6 +159,7 @@ internal object FunctionalEventPresentation {
         "powerOn" -> R.string.functional_logs_context_power_on
         "acOn" -> R.string.functional_logs_context_ac_on
         "recircOn" -> R.string.functional_logs_context_recirc_on
+        "menuOn" -> R.string.functional_logs_context_menu_on
         "frontDefrost" -> R.string.functional_logs_context_front_defrost
         "rearDefrost" -> R.string.functional_logs_context_rear_defrost
         "sync" -> R.string.functional_logs_context_sync
@@ -166,6 +167,8 @@ internal object FunctionalEventPresentation {
         "rest" -> R.string.functional_logs_context_rest
         "leftTemp" -> R.string.functional_logs_context_left_temp
         "rightTemp" -> R.string.functional_logs_context_right_temp
+        "leftAirflow" -> R.string.functional_logs_context_left_airflow
+        "rightAirflow" -> R.string.functional_logs_context_right_airflow
         "leftFanSpeed" -> R.string.functional_logs_context_left_fan_speed
         "leftFanAuto" -> R.string.functional_logs_context_left_fan_auto
         "rightFanSpeed" -> R.string.functional_logs_context_right_fan_speed

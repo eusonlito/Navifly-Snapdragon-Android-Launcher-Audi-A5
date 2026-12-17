@@ -75,34 +75,59 @@ sealed interface ClimateTemperature {
 }
 
 @Immutable
+data class ClimateAirflow(
+    val up: Boolean = false,
+    val front: Boolean = false,
+    val down: Boolean = false,
+    val auto: Boolean = false,
+) {
+    val anyDirection: Boolean
+        get() = up || front || down || auto
+
+    fun logToken(): String = buildList {
+        if (auto) add("AUTO")
+        if (up) add("UP")
+        if (front) add("FRONT")
+        if (down) add("DOWN")
+    }.ifEmpty { listOf("NONE") }.joinToString("+")
+}
+
+@Immutable
 data class VehicleClimateState(
     val available: Boolean = false,
     val powerOn: Boolean = false,
     val acOn: Boolean = false,
     val recircOn: Boolean = false,
+    val menuOn: Boolean = false,
     val frontDefrost: Boolean = false,
     val rearDefrost: Boolean = false,
     val sync: Boolean = false,
     val eco: Boolean = false,
     val leftTemp: ClimateTemperature? = null,
     val rightTemp: ClimateTemperature? = null,
+    val leftAirflow: ClimateAirflow = ClimateAirflow(),
+    val rightAirflow: ClimateAirflow = ClimateAirflow(),
     val leftFanSpeed: Int? = null,
     val leftFanAuto: Boolean = false,
     val rightFanSpeed: Int? = null,
     val rightFanAuto: Boolean = false,
     val updatedAtElapsedMs: Long = 0L,
+    val interactionSequence: Long = 0L,
 ) {
     fun sameContentAs(other: VehicleClimateState): Boolean =
         available == other.available &&
             powerOn == other.powerOn &&
             acOn == other.acOn &&
             recircOn == other.recircOn &&
+            menuOn == other.menuOn &&
             frontDefrost == other.frontDefrost &&
             rearDefrost == other.rearDefrost &&
             sync == other.sync &&
             eco == other.eco &&
             leftTemp == other.leftTemp &&
             rightTemp == other.rightTemp &&
+            leftAirflow == other.leftAirflow &&
+            rightAirflow == other.rightAirflow &&
             leftFanSpeed == other.leftFanSpeed &&
             leftFanAuto == other.leftFanAuto &&
             rightFanSpeed == other.rightFanSpeed &&
@@ -120,6 +145,8 @@ data class RearClimateState(
     val sync: Boolean = false,
     val leftTemp: ClimateTemperature? = null,
     val rightTemp: ClimateTemperature? = null,
+    val leftAirflow: ClimateAirflow = ClimateAirflow(),
+    val rightAirflow: ClimateAirflow = ClimateAirflow(),
     val leftFanSpeed: Int = 0,
     val rightFanSpeed: Int = 0,
 )

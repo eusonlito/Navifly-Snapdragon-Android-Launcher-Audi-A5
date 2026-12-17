@@ -1,5 +1,6 @@
 package com.lito.a5launcher
 
+import com.lito.a5launcher.model.ClimateAirflow
 import com.lito.a5launcher.model.ClimateTemperature
 import com.lito.a5launcher.model.DoorStatus
 import com.lito.a5launcher.model.RearClimateState
@@ -124,24 +125,28 @@ object TelemetryDecoder {
             return null
         }
         val b5 = bytes[5].toInt() and 0xFF
+        val b6 = bytes[6].toInt() and 0xFF
         val b7 = bytes[7].toInt() and 0xFF
         val b8 = bytes[8].toInt() and 0xFF
         val b9 = bytes[9].toInt() and 0xFF
         val hasRightFan = bytes.size > 11
         val b10 = if (hasRightFan) bytes[10].toInt() and 0xFF else b9
-        val leftFanSpeed = b9 and 0x0F
-        val rightFanSpeed = b10 and 0x0F
+        val leftFanSpeed = (b9 and 0x0F).coerceAtMost(12)
+        val rightFanSpeed = (b10 and 0x0F).coerceAtMost(12)
         return VehicleClimateState(
             available = true,
             powerOn = b5 and 0x80 != 0,
             acOn = b5 and 0x40 != 0,
             recircOn = b5 and 0x20 != 0,
+            menuOn = b5 and 0x10 != 0,
             frontDefrost = b5 and 0x08 != 0,
             rearDefrost = b5 and 0x02 != 0,
             sync = b5 and 0x01 != 0,
             eco = b9 and 0x20 != 0,
             leftTemp = decodeClimateTempRaw(b7),
             rightTemp = decodeClimateTempRaw(b8),
+            leftAirflow = decodeLeftAirflow(b6),
+            rightAirflow = decodeRightAirflow(b6),
             leftFanSpeed = leftFanSpeed,
             leftFanAuto = b9 and 0x10 != 0,
             rightFanSpeed = rightFanSpeed,
@@ -159,6 +164,7 @@ object TelemetryDecoder {
             return null
         }
         val b5 = bytes[5].toInt() and 0xFF
+        val b6 = bytes[6].toInt() and 0xFF
         val b7 = bytes[7].toInt() and 0xFF
         val b8 = bytes[8].toInt() and 0xFF
         val b9 = bytes[9].toInt() and 0xFF
@@ -172,10 +178,26 @@ object TelemetryDecoder {
             sync = b5 and 0x01 != 0,
             leftTemp = decodeClimateTempRaw(b7),
             rightTemp = decodeClimateTempRaw(b8),
+            leftAirflow = decodeLeftAirflow(b6),
+            rightAirflow = decodeRightAirflow(b6),
             leftFanSpeed = (b9 ushr 4) and 0x0F,
             rightFanSpeed = b9 and 0x0F,
         )
     }
+
+    private fun decodeLeftAirflow(b6: Int): ClimateAirflow = ClimateAirflow(
+        up = b6 and 0x80 != 0,
+        front = b6 and 0x40 != 0,
+        down = b6 and 0x20 != 0,
+        auto = b6 and 0x10 != 0,
+    )
+
+    private fun decodeRightAirflow(b6: Int): ClimateAirflow = ClimateAirflow(
+        up = b6 and 0x08 != 0,
+        front = b6 and 0x04 != 0,
+        down = b6 and 0x02 != 0,
+        auto = b6 and 0x01 != 0,
+    )
 
     /**
      * Parses `msg 95` formatted climate string `"<left>/<right>"` produced by

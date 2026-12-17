@@ -64,6 +64,26 @@ private fun JSONObject.longOrNull(key: String): Long? = (opt(key) as? Number)?.t
 private const val CURRENT_TRIP_SCHEMA = 6
 private const val CURRENT_CONSUMPTION_CALIBRATION_SCHEMA = 2
 internal const val STATISTICS_PUBLISH_INTERVAL_MS = 1_000L
+internal const val STARTUP_CLIMATE_SUPPRESS_MS = 4_000L
+
+internal fun resolveFrontClimateUpdate(
+    current: VehicleClimateState,
+    incoming: VehicleClimateState,
+    hasHydratedFrontClimate: Boolean,
+    elapsedSinceServiceStartMs: Long,
+): VehicleClimateState {
+    val suppressStartupHydration = !hasHydratedFrontClimate &&
+        elapsedSinceServiceStartMs in 0L until STARTUP_CLIMATE_SUPPRESS_MS &&
+        !incoming.menuOn
+    val isUserAdjustment = !suppressStartupHydration &&
+        (!hasHydratedFrontClimate || !incoming.sameContentAs(current) || incoming.menuOn)
+    val nextInteractionSequence = if (isUserAdjustment) {
+        current.interactionSequence + 1L
+    } else {
+        current.interactionSequence
+    }
+    return incoming.copy(interactionSequence = nextInteractionSequence)
+}
 
 internal fun isCompatibleTripSchema(schema: Int): Boolean =
     schema == CURRENT_TRIP_SCHEMA
@@ -367,6 +387,8 @@ class TelemetryService : Service() {
     private var lastTracedAttitudeHex: String? = null
     private var lastTracedFrontClimateHex: String? = null
     private var lastTracedRearClimateHex: String? = null
+    private var serviceCreatedAtElapsedMs: Long = 0L
+    private var hasHydratedFrontClimate = false
     private var eventCenterReceiverRegistered = false
     private val eventCenterBroadcastReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -623,13 +645,13 @@ class TelemetryService : Service() {
                             updateVitalsFromProvider()
                         }
                     }
-                    95 -> { // Climate temperature summary string from CarAirStruct
+                    95 -> { // Passive climate summary from 10 Hz 00/A1/19 (never opens the climate overlay)
                         val summaryText = str?.trim().orEmpty()
                         val parsed = TelemetryDecoder.decodeClimateSummaryText(
                             summaryText,
                             allowDefaultLoPair = _climateFlow.value.available,
                         )
-                        if (parsed != null) {
+                        if (parsed != null && !hasHydratedFrontClimate) {
                             val current = _climateFlow.value
                             val updated = current.copy(
                                 available = true,
@@ -734,6 +756,7 @@ class TelemetryService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        serviceCreatedAtElapsedMs = SystemClock.elapsedRealtime()
         Log.i(TAG, "Creating TelemetryService...")
         startAsForegroundService()
         initializeFunctionalEvents()
@@ -963,12 +986,22 @@ class TelemetryService : Service() {
                 val front = TelemetryDecoder.decodeFrontClimateFrame(bytes, receivedAtMs)
                 if (front != null) {
                     val current = _climateFlow.value
-                    if (!front.sameContentAs(current)) {
-                        _climateFlow.value = front
+                    val resolved = resolveFrontClimateUpdate(
+                        current = current,
+                        incoming = front,
+                        hasHydratedFrontClimate = hasHydratedFrontClimate,
+                        elapsedSinceServiceStartMs = receivedAtMs - serviceCreatedAtElapsedMs,
+                    )
+                    hasHydratedFrontClimate = true
+                    if (
+                        !resolved.sameContentAs(current) ||
+                        resolved.interactionSequence != current.interactionSequence
+                    ) {
+                        _climateFlow.value = resolved
                     }
                     if (rawHex != lastTracedFrontClimateHex) {
                         lastTracedFrontClimateHex = rawHex
-                        vehicleTraceRecorder.recordFrontClimate(front, rawHex, source)
+                        vehicleTraceRecorder.recordFrontClimate(resolved, rawHex, source)
                     }
                     return
                 }

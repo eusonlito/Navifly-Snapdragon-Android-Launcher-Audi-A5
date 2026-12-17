@@ -164,12 +164,15 @@ internal class VehicleTraceRecorder(
             put("powerOn", climate.powerOn.flag())
             put("acOn", climate.acOn.flag())
             put("recircOn", climate.recircOn.flag())
+            put("menuOn", climate.menuOn.flag())
             put("frontDefrost", climate.frontDefrost.flag())
             put("rearDefrost", climate.rearDefrost.flag())
             put("sync", climate.sync.flag())
             put("eco", climate.eco.flag())
             climate.leftTemp?.let { put("leftTemp", it.logToken().text()) }
             climate.rightTemp?.let { put("rightTemp", it.logToken().text()) }
+            put("leftAirflow", climate.leftAirflow.logToken().text())
+            put("rightAirflow", climate.rightAirflow.logToken().text())
             climate.leftFanSpeed?.let { put("leftFanSpeed", it.integer()) }
             put("leftFanAuto", climate.leftFanAuto.flag())
             climate.rightFanSpeed?.let { put("rightFanSpeed", it.integer()) }
@@ -197,6 +200,8 @@ internal class VehicleTraceRecorder(
             put("rest", rear.rest.flag())
             rear.leftTemp?.let { put("leftTemp", it.logToken().text()) }
             rear.rightTemp?.let { put("rightTemp", it.logToken().text()) }
+            put("leftAirflow", rear.leftAirflow.logToken().text())
+            put("rightAirflow", rear.rightAirflow.logToken().text())
             put("leftFanSpeed", rear.leftFanSpeed.integer())
             put("rightFanSpeed", rear.rightFanSpeed.integer())
             put("rawHex", rawHex.text())

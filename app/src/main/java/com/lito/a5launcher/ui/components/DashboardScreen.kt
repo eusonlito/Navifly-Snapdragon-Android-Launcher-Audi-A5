@@ -711,6 +711,11 @@ fun DashboardScreen(viewModel: LauncherViewModel, modifier: Modifier = Modifier)
                         )
                     }
                 }
+                ClimateMapOverlayHost(
+                    climateState = climateState,
+                    contentPadding = contentPadding,
+                    modifier = Modifier.fillMaxSize(),
+                )
             },
         )
     }
@@ -752,7 +757,6 @@ fun DashboardScreen(viewModel: LauncherViewModel, modifier: Modifier = Modifier)
                 }
                 VehicleSignalsHud(
                     turnSignalsState = turnSignalsState,
-                    climateState = climateState,
                     visible = startupProgress.value == null && !showApps && !showLauncherSettings,
                 )
             }

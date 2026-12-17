@@ -346,6 +346,7 @@
     <string name="functional_logs_context_power_on">Power On</string>
     <string name="functional_logs_context_ac_on">A/C</string>
     <string name="functional_logs_context_recirc_on">Recirculation</string>
+    <string name="functional_logs_context_menu_on">Climate Menu</string>
     <string name="functional_logs_context_front_defrost">Front Defrost</string>
     <string name="functional_logs_context_rear_defrost">Rear Defrost</string>
     <string name="functional_logs_context_sync">Sync</string>
@@ -353,6 +354,8 @@
     <string name="functional_logs_context_rest">Rest</string>
     <string name="functional_logs_context_left_temp">Left Temp</string>
     <string name="functional_logs_context_right_temp">Right Temp</string>
+    <string name="functional_logs_context_left_airflow">Left Airflow</string>
+    <string name="functional_logs_context_right_airflow">Right Airflow</string>
     <string name="functional_logs_context_left_fan_speed">Left Fan</string>
     <string name="functional_logs_context_left_fan_auto">Left Auto Fan</string>
     <string name="functional_logs_context_right_fan_speed">Right Fan</string>
@@ -375,6 +378,15 @@
     <string name="climate_badge_rear_defrost">REAR</string>
     <string name="climate_badge_recirc">RECIRC</string>
     <string name="climate_badge_off">OFF</string>
+    <string name="climate_panel_title">Climate</string>
+    <string name="climate_zone_driver">Driver</string>
+    <string name="climate_zone_passenger">Passenger</string>
+    <string name="climate_fan_label">Fan</string>
+    <string name="climate_airflow_up">Windshield</string>
+    <string name="climate_airflow_front">Face</string>
+    <string name="climate_airflow_down">Feet</string>
+    <string name="climate_airflow_all">All vents</string>
+    <string name="climate_close_description">Close climate panel</string>
     <string name="functional_logs_value_true">Yes</string>
     <string name="functional_logs_value_false">No</string>
     <string name="refuel_confirmation_title">Confirm Refuelling</string>
