@@ -238,7 +238,11 @@ internal class FunctionalLogsController(
     suspend fun export(output: OutputStream?): FunctionalLogsExportResult {
         if (output == null) return FunctionalLogsExportResult.CANCELLED
         if (!operationMutex.tryLock()) {
-            runCatching { output.close() }
+            try {
+                output.close()
+            } catch (_: Throwable) {
+                // Best-effort stream cleanup.
+            }
             return FunctionalLogsExportResult.BUSY
         }
         return try {

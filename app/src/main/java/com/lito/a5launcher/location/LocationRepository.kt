@@ -205,7 +205,13 @@ internal class LocationRepository(context: Context) {
     private fun stop(diagnostic: (String) -> Unit) {
         observers -= diagnostic
         if (observers.isNotEmpty()) return
-        listener?.let { current -> runCatching { manager?.removeUpdates(current) } }
+        listener?.let { current ->
+            try {
+                manager?.removeUpdates(current)
+            } catch (_: Throwable) {
+                // Ignore provider teardown errors.
+            }
+        }
         listener = null
         manager = null
         if (hasUnpersistedLocation) {

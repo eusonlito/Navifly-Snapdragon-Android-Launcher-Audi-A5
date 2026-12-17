@@ -53,6 +53,8 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.withFrameNanos
+import androidx.core.graphics.createBitmap
+import androidx.core.graphics.toColorInt
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -708,7 +710,7 @@ internal fun CockpitMap(
 
 @Composable
 private fun PoiApproachCard(approach: PoiApproach, colors: MapThemeColors) {
-    val color = remember(approach.color) { Color(android.graphics.Color.parseColor(approach.color)) }
+    val color = remember(approach.color) { Color(approach.color.toColorInt()) }
     val label = poiCategoryLabel(approach.category)
     Row(
         Modifier.widthIn(max = 260.dp)
@@ -1161,7 +1163,7 @@ private fun CockpitMapView(
         }
 
         if (poiApproach != null && lifecycleActive) {
-            val lineColor = remember(poiApproach.color) { Color(android.graphics.Color.parseColor(poiApproach.color)) }
+            val lineColor = remember(poiApproach.color) { Color(poiApproach.color.toColorInt()) }
             Canvas(Modifier.fillMaxSize().clipToBounds().drawWithCache {
                 val dashes = PathEffect.dashPathEffect(floatArrayOf(8.dp.toPx(), 6.dp.toPx()))
                 onDrawBehind {
@@ -1279,11 +1281,7 @@ private fun updatePoiPulse(layer: SymbolLayer, progress: Float) {
 internal fun poiPulseIconSize(progress: Float): Float =
     POI_PULSE_BASE_SIZE * (.96f + .62f * progress.coerceIn(0f, 1f))
 
-private fun createPoiPulseBitmap(): Bitmap = Bitmap.createBitmap(
-    64,
-    64,
-    Bitmap.Config.ARGB_8888,
-).also { bitmap ->
+private fun createPoiPulseBitmap(): Bitmap = createBitmap(64, 64).also { bitmap ->
     Canvas(bitmap).drawCircle(
         32f,
         32f,

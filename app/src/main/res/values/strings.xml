@@ -33,7 +33,6 @@
     <string name="assistant_respond">Respond</string>
     <string name="assistant_repeat">Repeat</string>
     <string name="assistant_close">Close</string>
-    <string name="assistant_back">Back</string>
     <string name="assistant_provider">Provider</string>
     <string name="assistant_model">Model</string>
     <string name="assistant_api_key">API key</string>
@@ -138,7 +137,6 @@
     <string name="language_spanish">Castellano</string>
     <string name="language_english">English</string>
     <string name="system_update">Update</string>
-    <string name="system_update_description">Select the APK containing the new version.</string>
     <string name="system_device">Device</string>
     <string name="map_color">Map Color</string>
     <string name="map_style">Map Style</string>
@@ -185,7 +183,6 @@
     <string name="device_reboot_confirm">Restart</string>
     <string name="device_reboot_cancel">Cancel</string>
     <string name="device_reboot_failed">The restart request could not be sent.</string>
-    <string name="launcher_update_button">Update</string>
     <string name="launcher_release_version">Published version</string>
     <string name="launcher_release_checking">Checking GitHub…</string>
     <string name="launcher_release_check">Check</string>
@@ -208,9 +205,22 @@
     <string name="poi_import_png">PNG Icon</string>
     <string name="poi_import_categories">Categories</string>
     <string name="poi_import_success">POI imported successfully</string>
-    <string name="poi_summary">%1$d sources · %2$d points · %3$d categories · %4$d icons</string>
-    <string name="poi_sources">POI Sources</string>
-    <string name="poi_points">POI Points</string>
+    <plurals name="poi_summary_sources">
+        <item quantity="one">%d source</item>
+        <item quantity="other">%d sources</item>
+    </plurals>
+    <plurals name="poi_summary_points">
+        <item quantity="one">%d point</item>
+        <item quantity="other">%d points</item>
+    </plurals>
+    <plurals name="poi_summary_categories">
+        <item quantity="one">%d category</item>
+        <item quantity="other">%d categories</item>
+    </plurals>
+    <plurals name="poi_summary_icons">
+        <item quantity="one">%d icon</item>
+        <item quantity="other">%d icons</item>
+    </plurals>
     <string name="poi_empty">Import GeoJSON, categories.json and PNG icons.</string>
     <string name="poi_delete">Delete</string>
     <string name="poi_read_error">The selected file could not be read.</string>

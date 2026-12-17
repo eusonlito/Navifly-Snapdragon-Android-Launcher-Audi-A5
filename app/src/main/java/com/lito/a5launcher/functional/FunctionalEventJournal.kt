@@ -333,25 +333,26 @@ class FunctionalEventJournal(
                     }
                 }
                 is Command.Flush -> if (!command.result.isCancelled) command.result.complete(Unit)
-                is Command.Seal -> if (!command.result.isCancelled) runCatching {
-                    sealActive()
-                    active = createSegment()
-                    count = 0
-                    firstSequence = null
-                    lastSequence = null
-                    activeNeedsInspection = false
-                    categoryCounts.keys.forEach { categoryCounts[it] = 0L }
-                    activeDescriptor = FunctionalEventSegment(
-                        active, null, null, 0, 0, recordedSizeBytes = 0,
-                    )
-                    FunctionalEventSnapshot(discoverSegments().filter { it.file != active })
-                }.fold(
-                    onSuccess = command.result::complete,
-                    onFailure = { error ->
+                is Command.Seal -> if (!command.result.isCancelled) {
+                    runCatching {
+                        sealActive()
+                        active = createSegment()
+                        count = 0
+                        firstSequence = null
+                        lastSequence = null
+                        activeNeedsInspection = false
+                        categoryCounts.keys.forEach { categoryCounts[it] = 0L }
+                        activeDescriptor = FunctionalEventSegment(
+                            active, null, null, 0, 0, recordedSizeBytes = 0,
+                        )
+                        FunctionalEventSnapshot(discoverSegments().filter { it.file != active })
+                    }.onSuccess { snapshot ->
+                        command.result.complete(snapshot)
+                    }.onFailure { error ->
                         command.result.completeExceptionally(error)
                         throw error
-                    },
-                ) else Unit
+                    }.let {}
+                }
                 is Command.Stop -> runCatching { sealActive() }.fold(
                     onSuccess = {
                         command.result.complete(Unit)

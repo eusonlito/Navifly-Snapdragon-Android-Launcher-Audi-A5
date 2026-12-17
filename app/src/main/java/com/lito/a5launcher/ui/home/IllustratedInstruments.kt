@@ -31,6 +31,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import com.lito.a5launcher.R
 import com.lito.a5launcher.ui.components.DialType
 import com.lito.a5launcher.ui.components.SPEED_DIAL_MAX_KMH
@@ -122,9 +123,11 @@ internal fun IllustratedSpeedInstrument(style: IllustratedStyle, state: HomeStat
 }
 
 @Composable
-internal fun MoonCharacters(state: HomeState, leftDial: Modifier, rightDial: Modifier) {
+internal fun MoonCharacters(state: HomeState, left: Footprint, right: Footprint) {
     val motion = LocalTripArt.current
     val filter = illustratedArtworkFilter()
+    val leftDial = Modifier.offset(x = left.left, y = left.top).size(left.width, left.height).zIndex(1f)
+    val rightDial = Modifier.offset(x = right.left, y = right.top).size(right.width, right.height).zIndex(1f)
     Box(leftDial) {
         val astronaut = ImageBitmap.imageResource(R.drawable.illustration_moon_astronaut)
         val rocket = ImageBitmap.imageResource(R.drawable.illustration_moon_rocket)

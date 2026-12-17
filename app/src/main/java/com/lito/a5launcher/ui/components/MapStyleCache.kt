@@ -55,14 +55,14 @@ internal class MapStyleCache(
         val destination = cacheFile(cacheKey)
         val temporary = File(directory, ".${destination.name}.tmp")
         temporary.writeText(json)
-        runCatching {
+        try {
             Files.move(
                 temporary.toPath(),
                 destination.toPath(),
                 StandardCopyOption.ATOMIC_MOVE,
                 StandardCopyOption.REPLACE_EXISTING,
             )
-        }.getOrElse {
+        } catch (_: Throwable) {
             temporary.copyTo(destination, overwrite = true)
             temporary.delete()
         }

@@ -7,10 +7,13 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.SliderState
 import androidx.compose.material3.Text
+import androidx.core.graphics.toColorInt
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -66,6 +69,7 @@ internal fun PoiCategorySettingsPanel(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun PoiCategoryDistanceRow(
     category: String,
@@ -102,7 +106,7 @@ private fun PoiCategoryDistanceRow(
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(label, color = SettingsPalette.Text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    val pulseColor = remember(style.pulseColor) { Color(android.graphics.Color.parseColor(style.pulseColor)) }
+                    val pulseColor = remember(style.pulseColor) { Color(style.pulseColor.toColorInt()) }
                     Box(Modifier.size(8.dp).background(if (style.pulseEnabled) pulseColor else SettingsPalette.SubtleText, CircleShape))
                     Text(stringResource(if (style.pulseEnabled) R.string.poi_pulse_enabled else R.string.poi_pulse_disabled), color = SettingsPalette.MutedText, fontSize = 12.sp)
                 }
@@ -119,12 +123,25 @@ private fun PoiCategoryDistanceRow(
                 val decrease = stringResource(R.string.poi_distance_decrease, label)
                 val increase = stringResource(R.string.poi_distance_increase, label)
                 SettingsActionButton("−", 48.dp, modifier = Modifier.width(48.dp).semantics { contentDescription = decrease }, enabled = !saving && metres > 100, fontSize = 22.sp) { save(metres - 100) }
+                val sliderState = remember(category) {
+                    SliderState(
+                        value = metres.toFloat(),
+                        steps = 48,
+                        trackRange = 100f..5_000f,
+                    )
+                }
+                LaunchedEffect(metres) {
+                    val target = metres.toFloat()
+                    if (sliderState.value != target) sliderState.value = target
+                }
                 Slider(
-                    value = metres.toFloat(),
-                    onValueChange = { metres = (it / 100).roundToInt() * 100 },
+                    state = sliderState,
+                    onValueChange = { raw ->
+                        val snapped = (raw / 100f).roundToInt() * 100
+                        sliderState.value = snapped.toFloat()
+                        metres = snapped
+                    },
                     onValueChangeFinished = { save(metres) },
-                    valueRange = 100f..5_000f,
-                    steps = 48,
                     enabled = !saving,
                     colors = SliderDefaults.colors(
                         thumbColor = SettingsPalette.Accent,

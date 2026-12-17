@@ -66,6 +66,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -1538,14 +1539,15 @@ private fun MapSettingsPanel(
                 onClick = onOpenPoiCategories,
             )
             Spacer(Modifier.height(10.dp))
+            val categoryCount = poiSnapshot.categoryCatalog?.styles?.size ?: 0
+            val poiSummaryText = listOf(
+                pluralStringResource(R.plurals.poi_summary_sources, poiSnapshot.sources.size, poiSnapshot.sources.size),
+                pluralStringResource(R.plurals.poi_summary_points, poiSnapshot.totalPoints, poiSnapshot.totalPoints),
+                pluralStringResource(R.plurals.poi_summary_categories, categoryCount, categoryCount),
+                pluralStringResource(R.plurals.poi_summary_icons, poiSnapshot.icons.size, poiSnapshot.icons.size),
+            ).joinToString(" · ")
             Text(
-                stringResource(
-                    R.string.poi_summary,
-                    poiSnapshot.sources.size,
-                    poiSnapshot.totalPoints,
-                    poiSnapshot.categoryCatalog?.styles?.size ?: 0,
-                    poiSnapshot.icons.size,
-                ),
+                poiSummaryText,
                 color = SettingsPalette.MutedText,
                 fontSize = 11.sp,
                 maxLines = 1,

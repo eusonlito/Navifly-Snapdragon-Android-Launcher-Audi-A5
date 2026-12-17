@@ -32,7 +32,6 @@
     <string name="assistant_respond">Responder</string>
     <string name="assistant_repeat">Repetir</string>
     <string name="assistant_close">Cerrar</string>
-    <string name="assistant_back">Volver</string>
     <string name="assistant_provider">Proveedor</string>
     <string name="assistant_model">Modelo</string>
     <string name="assistant_api_key">Clave API</string>
@@ -137,7 +136,6 @@
     <string name="language_spanish">Castellano</string>
     <string name="language_english">English</string>
     <string name="system_update">Actualización</string>
-    <string name="system_update_description">Selecciona el APK con la nueva versión a instalar.</string>
     <string name="system_device">Dispositivo</string>
     <string name="map_color">Color del Mapa</string>
     <string name="map_style">Estilo del Mapa</string>
@@ -184,7 +182,6 @@
     <string name="device_reboot_confirm">Reiniciar</string>
     <string name="device_reboot_cancel">Cancelar</string>
     <string name="device_reboot_failed">No se ha podido enviar la solicitud de reinicio.</string>
-    <string name="launcher_update_button">Actualizar</string>
     <string name="launcher_release_version">Versión publicada</string>
     <string name="launcher_release_checking">Consultando GitHub…</string>
     <string name="launcher_release_check">Buscar</string>
@@ -207,9 +204,26 @@
     <string name="poi_import_png">Icono PNG</string>
     <string name="poi_import_categories">Categorías</string>
     <string name="poi_import_success">POI importado correctamente</string>
-    <string name="poi_summary">%1$d fuentes · %2$d puntos · %3$d categorías · %4$d iconos</string>
-    <string name="poi_sources">Fuentes POI</string>
-    <string name="poi_points">Puntos POI</string>
+    <plurals name="poi_summary_sources">
+        <item quantity="one">%d fuente</item>
+        <item quantity="many">%d fuentes</item>
+        <item quantity="other">%d fuentes</item>
+    </plurals>
+    <plurals name="poi_summary_points">
+        <item quantity="one">%d punto</item>
+        <item quantity="many">%d puntos</item>
+        <item quantity="other">%d puntos</item>
+    </plurals>
+    <plurals name="poi_summary_categories">
+        <item quantity="one">%d categoría</item>
+        <item quantity="many">%d categorías</item>
+        <item quantity="other">%d categorías</item>
+    </plurals>
+    <plurals name="poi_summary_icons">
+        <item quantity="one">%d icono</item>
+        <item quantity="many">%d iconos</item>
+        <item quantity="other">%d iconos</item>
+    </plurals>
     <string name="poi_empty">Importa GeoJSON, categories.json e iconos PNG.</string>
     <string name="poi_delete">Borrar</string>
     <string name="poi_read_error">No se ha podido leer el fichero seleccionado.</string>

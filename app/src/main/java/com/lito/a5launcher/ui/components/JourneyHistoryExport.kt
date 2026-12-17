@@ -49,7 +49,13 @@ internal fun writeJourneyHistoryDocument(
         }
         true
     }.getOrDefault(false)
-    if (!exported) runCatching(deleteFailedDocument)
+    if (!exported) {
+        try {
+            deleteFailedDocument()
+        } catch (_: Throwable) {
+            // Best-effort cleanup of the partial export document.
+        }
+    }
     return exported
 }
 

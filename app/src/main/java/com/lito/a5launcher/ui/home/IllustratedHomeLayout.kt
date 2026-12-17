@@ -245,7 +245,7 @@ internal fun IllustratedHomeLayout(
                 footerBottom = h - margin - groundBelowFooter,
                 modifier = Modifier.fillMaxSize().zIndex(1f).startupOutlineAlpha(state.startupProgress),
             )
-            MoonCharacters(state, leftDial, rightDial)
+            MoonCharacters(state, left, right)
         }
 
         IllustratedTopBar(

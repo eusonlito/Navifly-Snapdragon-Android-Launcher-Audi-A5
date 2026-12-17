@@ -158,7 +158,13 @@ class FunctionalEventJournalTest {
                 closeTimeoutMs = 100,
                 beforeWrite = {
                     entered.countDown()
-                    while (release.count > 0) runCatching { release.await() }
+                    while (release.count > 0) {
+                        try {
+                            release.await()
+                        } catch (_: InterruptedException) {
+                            // Keep waiting until the test releases the latch.
+                        }
+                    }
                 },
             )
             journal.append(draft(index = 1))
@@ -203,7 +209,13 @@ class FunctionalEventJournalTest {
                 controlTimeoutMs = 100,
                 beforeWrite = {
                     entered.countDown()
-                    while (release.count > 0) runCatching { release.await() }
+                    while (release.count > 0) {
+                        try {
+                            release.await()
+                        } catch (_: InterruptedException) {
+                            // Keep waiting until the test releases the latch.
+                        }
+                    }
                 },
             )
             try {
@@ -233,7 +245,13 @@ class FunctionalEventJournalTest {
                     if (firstWrite) {
                         firstWrite = false
                         entered.countDown()
-                        while (release.count > 0) runCatching { release.await() }
+                        while (release.count > 0) {
+                        try {
+                            release.await()
+                        } catch (_: InterruptedException) {
+                            // Keep waiting until the test releases the latch.
+                        }
+                    }
                     }
                 },
             )

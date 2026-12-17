@@ -95,8 +95,10 @@ class MapDebugLogger private constructor(private val context: Context) {
         scope.launch {
             synchronized(lock) {
                 if (target.generation == generation && target.file == activeFile) {
-                    runCatching {
+                    try {
                         target.file.appendText(target.line)
+                    } catch (_: Throwable) {
+                        // Ignore diagnostic write failures.
                     }
                 }
             }
@@ -107,8 +109,10 @@ class MapDebugLogger private constructor(private val context: Context) {
         synchronized(lock) {
             if (!enabled) return
             val file = activeFile ?: return
-            runCatching {
+            try {
                 file.appendText("${timestamp()} | $message\n")
+            } catch (_: Throwable) {
+                // Ignore diagnostic write failures.
             }
         }
     }

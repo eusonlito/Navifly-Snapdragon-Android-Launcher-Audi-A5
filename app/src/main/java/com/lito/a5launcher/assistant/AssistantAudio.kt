@@ -111,7 +111,11 @@ internal class AssistantAudio(private val context: Context) {
                 }
             } finally {
                 localToken.set(false)
-                runCatching { localRecorder.stop() }
+                try {
+                    localRecorder.stop()
+                } catch (_: Throwable) {
+                    // Recorder may already be stopped.
+                }
                 noiseSuppressor?.release()
                 localRecorder.release()
                 synchronized(this@AssistantAudio) {
@@ -134,9 +138,17 @@ internal class AssistantAudio(private val context: Context) {
             localRecorder = recorder
             localThread = captureThread
         }
-        runCatching { localRecorder?.stop() }
+        try {
+            localRecorder?.stop()
+        } catch (_: Throwable) {
+            // Recorder may already be stopped.
+        }
         if (localThread != null && localThread !== Thread.currentThread()) {
-            runCatching { localThread.join(STOP_JOIN_MS) }
+            try {
+                localThread.join(STOP_JOIN_MS)
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+            }
         }
     }
 
@@ -255,7 +267,11 @@ private class AudioTrackPlaybackHandle(private val track: AudioTrack) : PcmPlayb
     }.getOrDefault(false)
 
     override fun release() {
-        runCatching { track.stop() }
+        try {
+            track.stop()
+        } catch (_: Throwable) {
+            // Track may already be stopped.
+        }
         track.release()
     }
 }
