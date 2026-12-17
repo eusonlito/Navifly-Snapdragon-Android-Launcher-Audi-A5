@@ -5,6 +5,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -59,6 +60,7 @@ import java.util.Locale
 internal data class FunctionalLogsActions(
     val setGlobalEnabled: (Boolean) -> Unit,
     val setCategoryEnabled: (FunctionalEventCategory, Boolean) -> Unit,
+    val selectCategoryFilter: (FunctionalEventCategory?) -> Unit,
     val toggleExpanded: (Long) -> Unit,
     val loadMore: () -> Unit,
     val retry: () -> Unit,
@@ -192,6 +194,9 @@ internal fun FunctionalLogsPanel(
                     )
                 }
             }
+        },
+        selectCategoryFilter = { category ->
+            scope.launch { controller.selectCategoryFilter(category) }
         },
         toggleExpanded = controller::toggleExpanded,
         loadMore = { scope.launch { controller.loadNextPage() } },
@@ -337,11 +342,21 @@ private fun FunctionalLogsTimeline(
     }
     LaunchedEffect(nearEnd) { if (nearEnd) actions.loadMore() }
 
+    val displayedCount = state.selectedCategoryFilter?.let {
+        state.stats.categoryCounts[it] ?: 0L
+    } ?: state.stats.validEvents
+
     SettingsCard(modifier) {
         SettingsSectionTitle(stringResource(R.string.functional_logs_timeline), SettingsIcons.Document) {
-            SettingsCountBadge(state.stats.validEvents.toString())
+            SettingsCountBadge(displayedCount.toString())
         }
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(10.dp))
+        FunctionalLogsFilterRow(
+            selected = state.selectedCategoryFilter,
+            categoryCounts = state.stats.categoryCounts,
+            onSelect = actions.selectCategoryFilter,
+        )
+        Spacer(Modifier.height(10.dp))
         if (state.initialLoading && state.events.isEmpty()) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Text(
@@ -597,6 +612,75 @@ private fun deleteConfirmationMessage(scope: FunctionalLogsDeleteScope): String 
         R.string.functional_logs_delete_category_confirm,
         stringResource(FunctionalEventPresentation.categoryLabelRes(scope.category)),
     )
+}
+
+@Composable
+private fun FunctionalLogsFilterRow(
+    selected: FunctionalEventCategory?,
+    categoryCounts: Map<FunctionalEventCategory, Long>,
+    onSelect: (FunctionalEventCategory?) -> Unit,
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        FunctionalLogsFilterChip(
+            label = stringResource(R.string.functional_logs_filter_all),
+            count = null,
+            selected = selected == null,
+            onClick = { onSelect(null) },
+        )
+        FunctionalEventCategory.captureOptions.forEach { category ->
+            FunctionalLogsFilterChip(
+                label = stringResource(FunctionalEventPresentation.categoryLabelRes(category)),
+                count = categoryCounts[category]?.takeIf { it > 0L },
+                selected = selected == category,
+                onClick = { onSelect(if (selected == category) null else category) },
+            )
+        }
+    }
+}
+
+@Composable
+private fun FunctionalLogsFilterChip(
+    label: String,
+    count: Long?,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    val background = if (selected) SettingsPalette.Accent else SettingsPalette.Raised
+    val borderColor = if (selected) SettingsPalette.Accent else SettingsPalette.Border
+    val textColor = if (selected) SettingsPalette.OnAccent else SettingsPalette.Text
+    Row(
+        Modifier
+            .clip(SettingsControlShape)
+            .background(background)
+            .border(1.dp, borderColor, SettingsControlShape)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        Text(
+            text = label,
+            color = textColor,
+            fontSize = 10.sp,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+            maxLines = 1,
+        )
+        if (count != null) {
+            Text(
+                text = count.toString(),
+                color = textColor.copy(alpha = if (selected) .88f else .65f),
+                fontSize = 9.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+            )
+        }
+    }
 }
 
 @Composable

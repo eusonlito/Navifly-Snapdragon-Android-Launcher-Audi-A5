@@ -23,6 +23,16 @@ class FunctionalEventPresentationTest {
                     R.string.functional_logs_category_gear_estimation,
                 FunctionalEventCategory.MAXIMUM_SPEED to
                     R.string.functional_logs_category_maximum_speed,
+                FunctionalEventCategory.VEHICLE_LIGHTS to
+                    R.string.functional_logs_category_vehicle_lights,
+                FunctionalEventCategory.VEHICLE_STATES to
+                    R.string.functional_logs_category_vehicle_states,
+                FunctionalEventCategory.VEHICLE_CLIMATE to
+                    R.string.functional_logs_category_vehicle_climate,
+                FunctionalEventCategory.MMI_INPUT to
+                    R.string.functional_logs_category_mmi_input,
+                FunctionalEventCategory.BLUETOOTH_AND_SYSTEM to
+                    R.string.functional_logs_category_bluetooth_system,
             ),
             FunctionalEventCategory.entries.associateWith(
                 FunctionalEventPresentation::categoryLabelRes,

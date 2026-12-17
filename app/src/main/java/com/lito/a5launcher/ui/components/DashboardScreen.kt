@@ -207,6 +207,9 @@ fun DashboardScreen(viewModel: LauncherViewModel, modifier: Modifier = Modifier)
     val seatbeltState = viewModel.seatbelt.collectAsStateWithLifecycle()
     val brakeState = viewModel.parkingBrake.collectAsStateWithLifecycle()
     val lightsOn by viewModel.lightsOn.collectAsStateWithLifecycle()
+    val vehicleLightsState = viewModel.vehicleLights.collectAsStateWithLifecycle()
+    val turnSignalsState = viewModel.turnSignals.collectAsStateWithLifecycle()
+    val climateState = viewModel.climate.collectAsStateWithLifecycle()
     val functionalEventLogAccess by viewModel.functionalEventLogAccess.collectAsStateWithLifecycle()
     val dashboardLocale = LocalConfiguration.current.locales[0]
     var clockNow by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -592,6 +595,9 @@ fun DashboardScreen(viewModel: LauncherViewModel, modifier: Modifier = Modifier)
             parkingBrake = brakeState,
             // The original footer lit the witness with the effective dark mode.
             lightsActive = homeLightsActiveState,
+            vehicleLights = vehicleLightsState,
+            turnSignals = turnSignalsState,
+            climate = climateState,
             trip = tripStatisticsState,
             partial = partialStatisticsState,
             time = timeState,
@@ -744,6 +750,11 @@ fun DashboardScreen(viewModel: LauncherViewModel, modifier: Modifier = Modifier)
                     HomeTheme.ADVENTURE -> AdventureHomeLayout(homeState, homeActions, homeSlots)
                     HomeTheme.BLUE_LIGHT -> BlueHomeLayout(homeState, homeActions, homeSlots, dark = darkModeActive)
                 }
+                VehicleSignalsHud(
+                    turnSignalsState = turnSignalsState,
+                    climateState = climateState,
+                    visible = startupProgress.value == null && !showApps && !showLauncherSettings,
+                )
             }
 
             AnimatedVisibility(

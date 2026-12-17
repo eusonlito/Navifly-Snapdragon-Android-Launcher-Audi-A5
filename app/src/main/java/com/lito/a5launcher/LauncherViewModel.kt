@@ -16,6 +16,9 @@ import androidx.lifecycle.viewModelScope
 import androidx.core.net.toUri
 import com.lito.a5launcher.model.AppInfo
 import com.lito.a5launcher.model.DoorStatus
+import com.lito.a5launcher.model.TurnSignalsState
+import com.lito.a5launcher.model.VehicleClimateState
+import com.lito.a5launcher.model.VehicleLightsState
 import com.lito.a5launcher.assistant.NavigationAction
 import com.lito.a5launcher.assistant.NavigationRequest
 import com.lito.a5launcher.functional.FunctionalEventLogAccess
@@ -113,6 +116,15 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     private val _lightsOn = MutableStateFlow<Boolean?>(null)
     val lightsOn: StateFlow<Boolean?> = _lightsOn.asStateFlow()
 
+    private val _vehicleLights = MutableStateFlow(VehicleLightsState())
+    val vehicleLights: StateFlow<VehicleLightsState> = _vehicleLights.asStateFlow()
+
+    private val _turnSignals = MutableStateFlow(TurnSignalsState())
+    val turnSignals: StateFlow<TurnSignalsState> = _turnSignals.asStateFlow()
+
+    private val _climate = MutableStateFlow(VehicleClimateState())
+    val climate: StateFlow<VehicleClimateState> = _climate.asStateFlow()
+
     private val _functionalEventLogAccess = MutableStateFlow<FunctionalEventLogAccess?>(null)
     internal val functionalEventLogAccess: StateFlow<FunctionalEventLogAccess?> =
         _functionalEventLogAccess.asStateFlow()
@@ -166,6 +178,9 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 mirror(svc.seatbeltFlow, _seatbelt)
                 mirror(svc.parkingBrakeFlow, _parkingBrake)
                 mirror(svc.lightsOnFlow, _lightsOn)
+                mirror(svc.vehicleLightsFlow, _vehicleLights)
+                mirror(svc.turnSignalsFlow, _turnSignals)
+                mirror(svc.climateFlow, _climate)
             }
         }
 
@@ -255,6 +270,10 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         telemetryService?.deleteJourneyHistoryRecord(id)
 
     fun clearJourneyHistory() = telemetryService?.clearJourneyHistory()
+
+    fun recordMmiKeyEvent(keyCode: Int, keyName: String, repeatCount: Int) {
+        telemetryService?.recordMmiKeyEvent(keyCode, keyName, repeatCount)
+    }
 
     fun openAppInfo(packageName: String) {
         viewModelScope.launch(Dispatchers.Main) {

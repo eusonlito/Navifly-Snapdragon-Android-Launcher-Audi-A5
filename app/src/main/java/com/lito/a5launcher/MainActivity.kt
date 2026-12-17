@@ -9,7 +9,9 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.UserManager
+import android.view.KeyEvent
 import android.view.View
+import android.view.Window
 import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.view.WindowManager
@@ -60,6 +62,7 @@ class MainActivity : ComponentActivity() {
 
         // 1. Force screen to stay on while driving / showing dashboard
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        installMmiKeyObserver()
 
         val userManager = getSystemService(UserManager::class.java)
         if (userManager.isUserUnlocked) {
@@ -136,6 +139,25 @@ class MainActivity : ComponentActivity() {
             runCatching { unregisterReceiver(receiver) }
         }
         unlockReceiver = null
+    }
+
+    private fun installMmiKeyObserver() {
+        val delegate = window.callback ?: return
+        window.callback = object : Window.Callback by delegate {
+            override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+                if (
+                    event.action == KeyEvent.ACTION_DOWN &&
+                    EventCenterContracts.isTraceableHardwareKey(event.keyCode)
+                ) {
+                    viewModel.recordMmiKeyEvent(
+                        keyCode = event.keyCode,
+                        keyName = KeyEvent.keyCodeToString(event.keyCode),
+                        repeatCount = event.repeatCount,
+                    )
+                }
+                return delegate.dispatchKeyEvent(event)
+            }
+        }
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {

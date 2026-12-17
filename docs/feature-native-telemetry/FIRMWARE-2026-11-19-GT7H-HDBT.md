@@ -51,9 +51,25 @@ para evaluar tres objetivos concretos:
 
 ---
 
-## 2. Aviso crítico de compatibilidad: `GT7H-CAR` (`HdBT`) vs `GT7HPro-CAR`
+## 2. Compatibilidad confirmada: `GT7H-CAR` (`HdBT`) en `GT7HPro-CAR`
 
-**No debe flashearse `update14_HdBT.zip` a ciegas sobre una unidad `GT7HPro-CAR` sin verificar primero las propiedades reales del dispositivo.**
+**Estado (actualizado el 17 de diciembre de 2026):** `update14_HdBT.zip` se ha
+instalado correctamente en la unidad `GT7HPro-CAR` de referencia mediante OTA
+A/B, conservando aplicaciones, datos y configuración OEM. Tras el reinicio, el
+sistema notifica dinámicamente:
+
+- **Versión de OS:** `QCOM 685-GT7HPro-GL-user-20261119.103722`
+- **Versión de Android:** `14-864712070703017-CY2400X900`
+- **Versión de MCU:** `023090gGS-ADg-EHU-MP.b-260113`
+- **Versión de APP:** `20261119GT_K_GL`
+- **Versión de Bluetooth:** `BLINK_2161_RELEASE0/2026:11:03:09:33:50` (confirma
+  hardware Dual Bluetooth `HdBT`)
+- **Almacenamiento:** `205.03G/256.00G`
+
+Aun así, como regla general antes de flashear futuras compilaciones sobre otras
+unidades sigue recomendándose verificar las propiedades reales (`getprop`) antes
+de iniciar el OTA, porque `SystemUpdaterSample` no bloquea discrepancias de
+`pre-device` ni de sufijo `otasuffix`.
 
 | Propiedad | Unidad documentada ([DEVICE.md](../architecture/DEVICE.md)) | `update14_HdBT.zip` |
 |---|---|---|

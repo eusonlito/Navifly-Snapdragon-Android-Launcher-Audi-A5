@@ -6,10 +6,23 @@ enum class FunctionalEventCategory(val code: String) {
     TRIP_SESSION("trip-session"),
     CONSUMPTION_AND_RANGE("consumption-range"),
     GEAR_ESTIMATION("gear-estimation"),
-    MAXIMUM_SPEED("maximum-speed");
+    MAXIMUM_SPEED("maximum-speed"),
+    VEHICLE_LIGHTS("vehicle-lights"),
+    VEHICLE_STATES("vehicle-states"),
+    VEHICLE_CLIMATE("vehicle-climate"),
+    MMI_INPUT("mmi-input"),
+    BLUETOOTH_AND_SYSTEM("bluetooth-system");
 
     companion object {
-        val captureOptions = listOf(PARTIAL_RESET, MAXIMUM_SPEED)
+        val captureOptions = listOf(
+            PARTIAL_RESET,
+            MAXIMUM_SPEED,
+            VEHICLE_LIGHTS,
+            VEHICLE_STATES,
+            VEHICLE_CLIMATE,
+            MMI_INPUT,
+            BLUETOOTH_AND_SYSTEM,
+        )
 
         fun fromCode(code: String): FunctionalEventCategory? = entries.firstOrNull { it.code == code }
     }
@@ -52,6 +65,26 @@ object FunctionalEventTypes {
     val CONSUMPTION_LIMIT_EXITED = FunctionalEventType("consumption.limit-exited")
     val GEAR_CHANGED = FunctionalEventType("gear.changed")
     val GEAR_INCONSISTENCY = FunctionalEventType("gear.inconsistency")
+    val LIGHTS_CHANGED = FunctionalEventType("vehicle.lights-changed")
+    val TURN_SIGNALS_CHANGED = FunctionalEventType("vehicle.turn-signals-changed")
+    val DOORS_CHANGED = FunctionalEventType("vehicle.doors-changed")
+    val VEHICLE_IMMEDIATE_CHANGED = FunctionalEventType("vehicle.immediate-changed")
+    val GEAR_BROADCAST_CHANGED = FunctionalEventType("vehicle.gear-broadcast")
+    val REVERSE_CAMERA_CHANGED = FunctionalEventType("vehicle.reverse-camera")
+    val OEM_SCREEN_CHANGED = FunctionalEventType("vehicle.oem-screen")
+    val ATTITUDE_CHANGED = FunctionalEventType("vehicle.attitude-changed")
+    val VOICE_ALERT_RECEIVED = FunctionalEventType("vehicle.voice-alert")
+    val DIAGNOSIS_RECEIVED = FunctionalEventType("vehicle.diagnosis")
+    val CLIMATE_FRONT_CHANGED = FunctionalEventType("climate.front-changed")
+    val CLIMATE_REAR_CHANGED = FunctionalEventType("climate.rear-changed")
+    val CLIMATE_SUMMARY_CHANGED = FunctionalEventType("climate.summary-changed")
+    val MMI_KEY_EVENT = FunctionalEventType("mmi.key-event")
+    val MMI_FOCUS_MOVED = FunctionalEventType("mmi.focus-moved")
+    val CAN_KEY_PRESSED = FunctionalEventType("mmi.can-key")
+    val BT_STATE_CHANGED = FunctionalEventType("system.bt-state")
+    val BT_CALL_CHANGED = FunctionalEventType("system.bt-call")
+    val MCU_VERSION_CHANGED = FunctionalEventType("system.mcu-version")
+    val MCU_RAW_FRAME = FunctionalEventType("system.mcu-raw-frame")
 }
 
 object FunctionalEventContextKeys {

@@ -103,7 +103,11 @@ class FunctionalEventJournal(
 
     fun sealSnapshot(): FunctionalEventSnapshot = submitControl { Command.Seal(it) }
 
-    fun page(beforeSequence: Long? = null, limit: Int): FunctionalEventPage {
+    fun page(
+        beforeSequence: Long? = null,
+        limit: Int,
+        categoryFilter: FunctionalEventCategory? = null,
+    ): FunctionalEventPage {
         require(limit > 0)
         val events = ArrayList<FunctionalEvent>(limit)
         val segments = discoverSegments().sortedWith(
@@ -115,17 +119,28 @@ class FunctionalEventJournal(
             if (beforeSequence != null && segment.firstSequence != null && segment.firstSequence >= beforeSequence) {
                 continue
             }
+            if (
+                categoryFilter != null &&
+                segment.validEvents != null &&
+                segment.recordedSizeBytes == segment.file.length() &&
+                (segment.categoryCounts[categoryFilter] ?: 0L) == 0L
+            ) {
+                continue
+            }
             val lines = reverseLines(segment.file).iterator()
             while (events.size < limit && lines.hasNext()) {
                 val line = lines.next()
                 val event = codec.decode(line).event ?: continue
+                if (categoryFilter != null && event.category != categoryFilter) continue
                 if (beforeSequence == null || event.sequence < beforeSequence) events += event
             }
         }
         val ordered = events.sortedByDescending(FunctionalEvent::sequence).take(limit)
         return FunctionalEventPage(
             events = ordered,
-            nextBeforeSequence = ordered.lastOrNull()?.sequence?.takeIf { hasEventBefore(it, segments) },
+            nextBeforeSequence = ordered.lastOrNull()?.sequence?.takeIf {
+                hasEventBefore(it, segments, categoryFilter)
+            },
         )
     }
 
@@ -382,12 +397,31 @@ class FunctionalEventJournal(
         }
         .orEmpty()
 
-    private fun hasEventBefore(sequence: Long, segments: List<FunctionalEventSegment>): Boolean =
-        segments.any { segment ->
+    private fun hasEventBefore(
+        sequence: Long,
+        segments: List<FunctionalEventSegment>,
+        categoryFilter: FunctionalEventCategory?,
+    ): Boolean = segments.any { segment ->
+        if (
+            categoryFilter != null &&
+            segment.validEvents != null &&
+            segment.recordedSizeBytes == segment.file.length() &&
+            (segment.categoryCounts[categoryFilter] ?: 0L) == 0L
+        ) {
+            return@any false
+        }
+        if (categoryFilter == null) {
             segment.firstSequence?.let { it < sequence } ?: reverseLines(segment.file).any { line ->
                 codec.decode(line).event?.sequence?.let { it < sequence } == true
             }
+        } else {
+            if (segment.firstSequence != null && segment.firstSequence >= sequence) return@any false
+            reverseLines(segment.file).any { line ->
+                val event = codec.decode(line).event ?: return@any false
+                event.category == categoryFilter && event.sequence < sequence
+            }
         }
+    }
 
     private fun <T> submitControl(factory: (CompletableFuture<T>) -> Command): T {
         val result = CompletableFuture<T>()

@@ -1,6 +1,13 @@
 package com.lito.a5launcher
 
+import com.lito.a5launcher.model.ClimateTemperature
 import com.lito.a5launcher.model.DoorStatus
+import com.lito.a5launcher.model.RearClimateState
+import com.lito.a5launcher.model.TurnSignalsState
+import com.lito.a5launcher.model.VehicleClimateState
+import com.lito.a5launcher.model.VehicleImmediateState
+import com.lito.a5launcher.model.VehicleLightsState
+import com.lito.a5launcher.model.VehicleSummaryState
 import kotlin.math.pow
 
 internal fun Double.validMetric(): Double = takeIf { isFinite() && this >= 0.0 } ?: 0.0
@@ -63,6 +70,181 @@ object TelemetryDecoder {
             trunkOpen = flags and 0x04 != 0,
         )
     }
+
+    /**
+     * Decodes `00/A1/10` (`msg 91`) immediate vehicle state from EventCenter.
+     * Supports both 8-byte live EventCenter frames and shorter 6-byte replay samples.
+     */
+    fun decodeImmediateState(bytes: ByteArray): VehicleImmediateState? {
+        if (bytes.size < 6) return null
+        val b5 = bytes[5].toInt() and 0xFF
+        val b6 = if (bytes.size >= 7) bytes[6].toInt() and 0xFF else 0
+        return VehicleImmediateState(
+            lights = VehicleLightsState(
+                position = b5 and 0x01 != 0,
+                lowBeam = b5 and 0x10 != 0,
+                highBeam = b5 and 0x20 != 0,
+                autoHighBeam = b5 and 0x40 != 0,
+            ),
+            turnSignals = TurnSignalsState(
+                left = b6 and 0x08 != 0,
+                right = b6 and 0x10 != 0,
+            ),
+            autoPark = b5 and 0x02 != 0,
+            pKey = b5 and 0x04 != 0,
+            handbrake = b5 and 0x08 != 0,
+            seatbeltRaw = b6 and 0x01 != 0,
+            rawGearType = (b6 shr 1) and 0x03,
+        )
+    }
+
+    /**
+     * Decodes EventCenter `msg 96` (10-byte summary: gear, small lights, blinkers, 6-byte attitude).
+     */
+    fun decodeSummaryState(bytes: ByteArray): VehicleSummaryState? {
+        if (bytes.size < 10) return null
+        return VehicleSummaryState(
+            rawGearType = bytes[0].toInt() and 0xFF,
+            smallLight = bytes[1].toInt() != 0,
+            leftTurn = bytes[2].toInt() != 0,
+            rightTurn = bytes[3].toInt() != 0,
+            attitudeHex = formatBytesHex(bytes, startIndex = 4, endIndexExclusive = 10),
+        )
+    }
+
+    /**
+     * Decodes `00/A1/1C` front climate frame delivered via EventCenter broadcasts.
+     */
+    fun decodeFrontClimateFrame(
+        bytes: ByteArray,
+        elapsedRealtimeMs: Long = 0L,
+    ): VehicleClimateState? {
+        if (bytes.size < 10) return null
+        if ((bytes[2].toInt() and 0xFF) != 0xA1 || (bytes[4].toInt() and 0xFF) != 0x1C) {
+            return null
+        }
+        val b5 = bytes[5].toInt() and 0xFF
+        val b7 = bytes[7].toInt() and 0xFF
+        val b8 = bytes[8].toInt() and 0xFF
+        val b9 = bytes[9].toInt() and 0xFF
+        val hasRightFan = bytes.size > 11
+        val b10 = if (hasRightFan) bytes[10].toInt() and 0xFF else b9
+        val leftFanSpeed = b9 and 0x0F
+        val rightFanSpeed = b10 and 0x0F
+        return VehicleClimateState(
+            available = true,
+            powerOn = b5 and 0x80 != 0,
+            acOn = b5 and 0x40 != 0,
+            recircOn = b5 and 0x20 != 0,
+            frontDefrost = b5 and 0x08 != 0,
+            rearDefrost = b5 and 0x02 != 0,
+            sync = b5 and 0x01 != 0,
+            eco = b9 and 0x20 != 0,
+            leftTemp = decodeClimateTempRaw(b7),
+            rightTemp = decodeClimateTempRaw(b8),
+            leftFanSpeed = leftFanSpeed,
+            leftFanAuto = b9 and 0x10 != 0,
+            rightFanSpeed = rightFanSpeed,
+            rightFanAuto = if (hasRightFan) b10 and 0x10 != 0 else b9 and 0x10 != 0,
+            updatedAtElapsedMs = elapsedRealtimeMs,
+        )
+    }
+
+    /**
+     * Decodes `00/A1/1E` rear climate frame delivered via EventCenter broadcasts.
+     */
+    fun decodeRearClimateFrame(bytes: ByteArray): RearClimateState? {
+        if (bytes.size < 10) return null
+        if ((bytes[2].toInt() and 0xFF) != 0xA1 || (bytes[4].toInt() and 0xFF) != 0x1E) {
+            return null
+        }
+        val b5 = bytes[5].toInt() and 0xFF
+        val b7 = bytes[7].toInt() and 0xFF
+        val b8 = bytes[8].toInt() and 0xFF
+        val b9 = bytes[9].toInt() and 0xFF
+        return RearClimateState(
+            powerOn = b5 and 0x80 != 0,
+            acOn = b5 and 0x40 != 0,
+            recircOn = b5 and 0x20 != 0,
+            frontDefrost = b5 and 0x08 != 0,
+            rest = b5 and 0x04 != 0,
+            rearDefrost = b5 and 0x02 != 0,
+            sync = b5 and 0x01 != 0,
+            leftTemp = decodeClimateTempRaw(b7),
+            rightTemp = decodeClimateTempRaw(b8),
+            leftFanSpeed = (b9 ushr 4) and 0x0F,
+            rightFanSpeed = b9 and 0x0F,
+        )
+    }
+
+    /**
+     * Parses `msg 95` formatted climate string `"<left>/<right>"` produced by
+     * `CarAirStruct.getTempStrValue()`. Returns `null` for empty or uninitialized
+     * `"LO/LO"` / `"/"` placeholders unless [allowDefaultLoPair] is true.
+     */
+    fun decodeClimateSummaryText(
+        text: String?,
+        allowDefaultLoPair: Boolean = false,
+    ): Pair<ClimateTemperature?, ClimateTemperature?>? {
+        val trimmed = text?.trim().orEmpty()
+        if (trimmed.isEmpty() || '/' !in trimmed) return null
+        val parts = trimmed.split('/', limit = 2)
+        val left = parseClimateTempToken(parts[0])
+        val right = parseClimateTempToken(parts[1])
+        if (left == null && right == null) return null
+        if (!allowDefaultLoPair && left == ClimateTemperature.Lo && right == ClimateTemperature.Lo) {
+            return null
+        }
+        return left to right
+    }
+
+    fun decodeClimateTempRaw(raw: Int): ClimateTemperature? = when (raw and 0xFF) {
+        0 -> ClimateTemperature.Lo
+        0xFF -> ClimateTemperature.Hi
+        in 1..39 -> ClimateTemperature.Celsius((raw and 0xFF) / 2.0 + 15.5)
+        else -> null
+    }
+
+    fun formatBytesHex(
+        bytes: ByteArray,
+        startIndex: Int = 0,
+        endIndexExclusive: Int = bytes.size,
+    ): String {
+        val start = startIndex.coerceIn(0, bytes.size)
+        val end = endIndexExclusive.coerceIn(start, bytes.size)
+        val chars = CharArray((end - start) * 2)
+        for (index in start until end) {
+            val value = bytes[index].toInt() and 0xFF
+            val out = (index - start) * 2
+            chars[out] = HEX_DIGITS[value ushr 4]
+            chars[out + 1] = HEX_DIGITS[value and 0x0F]
+        }
+        return String(chars)
+    }
+
+    private fun parseClimateTempToken(token: String): ClimateTemperature? {
+        val normalized = token.trim().uppercase(java.util.Locale.US)
+        if (normalized.isEmpty()) return null
+        if (normalized == "LO") return ClimateTemperature.Lo
+        if (normalized == "HI") return ClimateTemperature.Hi
+        val fahrenheit = normalized.endsWith("F") || normalized.endsWith("℉")
+        val numericText = normalized
+            .removeSuffix("℃")
+            .removeSuffix("°C")
+            .removeSuffix("℉")
+            .removeSuffix("°F")
+            .removeSuffix("C")
+            .removeSuffix("F")
+            .replace(',', '.')
+            .trim()
+        val value = numericText.toDoubleOrNull()?.takeIf { it.isFinite() } ?: return null
+        val celsius = if (fahrenheit) (value - 32.0) / 1.8 else value
+        return ClimateTemperature.Celsius(celsius)
+    }
+
+    private val HEX_DIGITS = charArrayOf(
+        '0', '1', '2', '3', '4', '5', '6', '7', '8', '9', 'A', 'B', 'C', 'D', 'E', 'F',
+    )
 
     private fun unsigned16(bytes: ByteArray, offset: Int): Int =
         ((bytes[offset].toInt() and 0xFF) shl 8) or

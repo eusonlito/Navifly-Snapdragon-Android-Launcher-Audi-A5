@@ -197,6 +197,30 @@ class FunctionalLogsControllerTest {
         assertEquals(FunctionalLogsOperation.IDLE, controller.state.value.operation)
     }
 
+    @Test
+    fun `category filter refreshes with selected category and resets on clear`() = runBlocking {
+        val repository = FakeRepository(
+            pages = mutableListOf(
+                FunctionalEventPage(listOf(event(2), event(1)), null),
+                FunctionalEventPage(listOf(event(2)), null),
+                FunctionalEventPage(listOf(event(2), event(1)), null),
+            ),
+        )
+        val controller = FunctionalLogsController(repository, Dispatchers.Unconfined)
+        controller.refresh()
+
+        controller.selectCategoryFilter(FunctionalEventCategory.VEHICLE_LIGHTS)
+        assertEquals(FunctionalEventCategory.VEHICLE_LIGHTS, controller.state.value.selectedCategoryFilter)
+        assertEquals(listOf(2L), controller.state.value.events.map { it.sequence })
+
+        controller.selectCategoryFilter(null)
+        assertNull(controller.state.value.selectedCategoryFilter)
+        assertEquals(
+            listOf(null, FunctionalEventCategory.VEHICLE_LIGHTS, null),
+            repository.requestedFilters,
+        )
+    }
+
     private class FakeRepository(
         val pages: MutableList<FunctionalEventPage> = mutableListOf(
             FunctionalEventPage(emptyList(), null),
@@ -209,6 +233,7 @@ class FunctionalLogsControllerTest {
         var stats = FunctionalEventJournalStats(0, 0, 0, emptyMap())
         var pageCalls = 0
         val requestedCursors = mutableListOf<Long?>()
+        val requestedFilters = mutableListOf<FunctionalEventCategory?>()
         var statsCalls = 0
         var exportCalls = 0
         var pageError: Throwable? = null
@@ -230,9 +255,14 @@ class FunctionalLogsControllerTest {
             )
         }
 
-        override fun page(beforeSequence: Long?, limit: Int): FunctionalEventPage {
+        override fun page(
+            beforeSequence: Long?,
+            limit: Int,
+            categoryFilter: FunctionalEventCategory?,
+        ): FunctionalEventPage {
             pageCalls++
             requestedCursors += beforeSequence
+            requestedFilters += categoryFilter
             pageError?.let { throw it }
             return pages.removeFirst()
         }

@@ -9,6 +9,9 @@ import androidx.compose.runtime.State
 import androidx.compose.ui.Modifier
 import com.lito.a5launcher.JourneyStatisticsSnapshot
 import com.lito.a5launcher.model.DoorStatus
+import com.lito.a5launcher.model.TurnSignalsState
+import com.lito.a5launcher.model.VehicleClimateState
+import com.lito.a5launcher.model.VehicleLightsState
 import com.lito.a5launcher.ui.components.FooterBlockItem
 import com.lito.a5launcher.ui.components.MapViewportSpec
 import com.lito.a5launcher.ui.components.StatisticsPanelScope
@@ -31,6 +34,9 @@ internal class HomeState(
     val seatbeltAlert: State<Boolean>,
     val parkingBrake: State<Boolean>,
     val lightsActive: State<Boolean>,
+    val vehicleLights: State<VehicleLightsState>,
+    val turnSignals: State<TurnSignalsState>,
+    val climate: State<VehicleClimateState>,
     val trip: State<JourneyStatisticsSnapshot>,
     val partial: State<JourneyStatisticsSnapshot>,
     val time: State<String>,

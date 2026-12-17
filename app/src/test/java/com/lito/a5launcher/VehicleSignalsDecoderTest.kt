@@ -1,0 +1,221 @@
+package com.lito.a5launcher
+
+import com.lito.a5launcher.functional.FunctionalEventCategory
+import com.lito.a5launcher.functional.FunctionalEventDraft
+import com.lito.a5launcher.functional.FunctionalEventJournal
+import com.lito.a5launcher.functional.FunctionalEventSource
+import com.lito.a5launcher.functional.FunctionalEventTypes
+import com.lito.a5launcher.functional.FunctionalEventValue
+import com.lito.a5launcher.functional.VehicleTraceRecorder
+import com.lito.a5launcher.model.ClimateTemperature
+import com.lito.a5launcher.model.VehicleLightsState
+import com.lito.a5launcher.ui.home.LightsWitnessMode
+import com.lito.a5launcher.ui.home.resolveLightsWitnessMode
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.nio.file.Files
+
+class VehicleSignalsDecoderTest {
+
+    @Test
+    fun `decodes 00 A1 10 lights blinkers handbrake belt and gear`() {
+        val frame = byteArrayOf(
+            0xF2.toByte(), 0x00, 0xA1.toByte(), 0x03, 0x10,
+            // b[5]: position(0x01) + handbrake(0x08) + lowBeam(0x10) + highBeam(0x20) + autoHighBeam(0x40)
+            0x79,
+            // b[6]: belt(0x01) + gear=3(0x06) + leftTurn(0x08) + rightTurn(0x10)
+            0x1F,
+            0x00,
+        )
+
+        val state = TelemetryDecoder.decodeImmediateState(frame)
+        assertNotNull(state)
+        state!!
+        assertTrue(state.lights.position)
+        assertTrue(state.lights.lowBeam)
+        assertTrue(state.lights.highBeam)
+        assertTrue(state.lights.autoHighBeam)
+        assertTrue(state.handbrake)
+        assertFalse(state.autoPark)
+        assertFalse(state.pKey)
+        assertTrue(state.seatbeltRaw)
+        assertEquals(3, state.rawGearType)
+        assertTrue(state.turnSignals.left)
+        assertTrue(state.turnSignals.right)
+        assertTrue(state.turnSignals.hazard)
+    }
+
+    @Test
+    fun `decodes msg 96 summary state and attitude hex`() {
+        val frame = byteArrayOf(3, 1, 1, 0, 0x00, 0x1A, 0xFF.toByte(), 0x02, 0x00, 0x00)
+        val summary = TelemetryDecoder.decodeSummaryState(frame)
+        assertNotNull(summary)
+        summary!!
+        assertEquals(3, summary.rawGearType)
+        assertTrue(summary.smallLight)
+        assertTrue(summary.leftTurn)
+        assertFalse(summary.rightTurn)
+        assertEquals("001AFF020000", summary.attitudeHex)
+        assertTrue(summary.hasNonZeroAttitude)
+    }
+
+    @Test
+    fun `decodes 00 A1 1C front climate frame`() {
+        // leftTemp=12 -> 12/2 + 15.5 = 21.5C; rightTemp=13 -> 22.0C; b9: eco(0x20)+auto(0x10)+speed(4)
+        val frame = byteArrayOf(
+            0xF2.toByte(), 0x00, 0xA1.toByte(), 0x07, 0x1C,
+            0xC9.toByte(), // powerOn(0x80) + acOn(0x40) + frontDefrost(0x08) + sync(0x01)
+            0x00,
+            12,
+            13,
+            0x34,
+            0x05,
+            0x00,
+        )
+
+        val climate = TelemetryDecoder.decodeFrontClimateFrame(frame, elapsedRealtimeMs = 42_000L)
+        assertNotNull(climate)
+        climate!!
+        assertTrue(climate.available)
+        assertTrue(climate.powerOn)
+        assertTrue(climate.acOn)
+        assertTrue(climate.frontDefrost)
+        assertTrue(climate.sync)
+        assertTrue(climate.eco)
+        assertEquals(ClimateTemperature.Celsius(21.5), climate.leftTemp)
+        assertEquals(ClimateTemperature.Celsius(22.0), climate.rightTemp)
+        assertEquals(4, climate.leftFanSpeed)
+        assertTrue(climate.leftFanAuto)
+        assertEquals(5, climate.rightFanSpeed)
+        assertFalse(climate.rightFanAuto)
+        assertEquals(42_000L, climate.updatedAtElapsedMs)
+    }
+
+    @Test
+    fun `decodes 00 A1 1E rear climate frame`() {
+        val frame = byteArrayOf(
+            0xF2.toByte(), 0x00, 0xA1.toByte(), 0x06, 0x1E,
+            0xC5.toByte(), // power + ac + rest + sync
+            0x00,
+            0x00, // LO
+            0xFF.toByte(), // HI
+            0x35, // left=3, right=5
+        )
+        val rear = TelemetryDecoder.decodeRearClimateFrame(frame)
+        assertNotNull(rear)
+        rear!!
+        assertTrue(rear.powerOn)
+        assertTrue(rear.acOn)
+        assertTrue(rear.rest)
+        assertTrue(rear.sync)
+        assertEquals(ClimateTemperature.Lo, rear.leftTemp)
+        assertEquals(ClimateTemperature.Hi, rear.rightTemp)
+        assertEquals(3, rear.leftFanSpeed)
+        assertEquals(5, rear.rightFanSpeed)
+    }
+
+    @Test
+    fun `ignores uninitialized LO LO placeholder in msg 95 unless climate is already known`() {
+        assertNull(TelemetryDecoder.decodeClimateSummaryText("LO/LO"))
+        assertNull(TelemetryDecoder.decodeClimateSummaryText("/"))
+        val explicitLo = TelemetryDecoder.decodeClimateSummaryText("LO/LO", allowDefaultLoPair = true)
+        assertEquals(ClimateTemperature.Lo to ClimateTemperature.Lo, explicitLo)
+
+        val temps = TelemetryDecoder.decodeClimateSummaryText("21.5℃/22.0℃")
+        assertEquals(
+            ClimateTemperature.Celsius(21.5) to ClimateTemperature.Celsius(22.0),
+            temps,
+        )
+    }
+
+    @Test
+    fun `resolves light witness priority from auto high beam down to position`() {
+        assertEquals(
+            LightsWitnessMode.OFF,
+            resolveLightsWitnessMode(VehicleLightsState(), fallbackActive = false),
+        )
+        assertEquals(
+            LightsWitnessMode.POSITION,
+            resolveLightsWitnessMode(VehicleLightsState(), fallbackActive = true),
+        )
+        assertEquals(
+            LightsWitnessMode.LOW_BEAM,
+            resolveLightsWitnessMode(
+                VehicleLightsState(position = true, lowBeam = true),
+                fallbackActive = true,
+            ),
+        )
+        assertEquals(
+            LightsWitnessMode.HIGH_BEAM,
+            resolveLightsWitnessMode(
+                VehicleLightsState(position = true, lowBeam = true, highBeam = true),
+                fallbackActive = true,
+            ),
+        )
+        assertEquals(
+            LightsWitnessMode.AUTO_HIGH_BEAM,
+            resolveLightsWitnessMode(
+                VehicleLightsState(autoHighBeam = true, highBeam = true),
+                fallbackActive = false,
+            ),
+        )
+    }
+
+    @Test
+    fun `journal category filter returns matching events only`() {
+        val dir = Files.createTempDirectory("journal-filter-test").toFile()
+        val journal = FunctionalEventJournal(dir)
+        try {
+            journal.append(
+                FunctionalEventDraft(
+                    bootSession = 1,
+                    capturedAtEpochMs = 1_000L,
+                    capturedAtElapsedMs = 100L,
+                    source = FunctionalEventSource.EVENT_CENTER,
+                    category = FunctionalEventCategory.VEHICLE_LIGHTS,
+                    type = FunctionalEventTypes.LIGHTS_CHANGED,
+                    context = mapOf("lowBeam" to FunctionalEventValue.Flag(true)),
+                ),
+            )
+            journal.append(
+                FunctionalEventDraft(
+                    bootSession = 1,
+                    capturedAtEpochMs = 2_000L,
+                    capturedAtElapsedMs = 200L,
+                    source = FunctionalEventSource.EVENT_CENTER,
+                    category = FunctionalEventCategory.MMI_INPUT,
+                    type = FunctionalEventTypes.CAN_KEY_PRESSED,
+                    context = mapOf("keyName" to FunctionalEventValue.Text("NAV")),
+                ),
+            )
+            journal.flush()
+
+            val mmiOnly = journal.page(limit = 10, categoryFilter = FunctionalEventCategory.MMI_INPUT)
+            assertEquals(1, mmiOnly.events.size)
+            assertEquals(FunctionalEventCategory.MMI_INPUT, mmiOnly.events.single().category)
+            assertNull(mmiOnly.nextBeforeSequence)
+        } finally {
+            journal.close()
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `vehicle trace recorder emits expected category and payload`() {
+        val captured = mutableListOf<Pair<FunctionalEventCategory, Map<String, FunctionalEventValue>>>()
+        val recorder = VehicleTraceRecorder { category, _, context, _ ->
+            captured += category to context
+        }
+        recorder.recordCanKey(55, EventCenterContracts.mcuCanKeyName(55), FunctionalEventSource.EVENT_CENTER)
+        assertEquals(1, captured.size)
+        assertEquals(FunctionalEventCategory.MMI_INPUT, captured.single().first)
+        assertEquals(
+            FunctionalEventValue.Text("NAV"),
+            captured.single().second["keyName"],
+        )
+    }
+}

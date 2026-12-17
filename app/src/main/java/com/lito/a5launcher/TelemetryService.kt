@@ -4,6 +4,7 @@ import android.app.Service
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -19,6 +20,7 @@ import android.os.SystemClock
 import android.provider.Settings
 import android.util.Log
 import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
 import androidx.core.content.edit
 import androidx.core.net.toUri
 import com.lito.a5launcher.functional.FunctionalEventCategory
@@ -31,8 +33,13 @@ import com.lito.a5launcher.functional.FunctionalEventTelemetryRecorder
 import com.lito.a5launcher.functional.FunctionalEventType
 import com.lito.a5launcher.functional.FunctionalEventValue
 import com.lito.a5launcher.functional.SharedPreferencesFunctionalEventStore
+import com.lito.a5launcher.functional.VehicleTraceRecorder
 import com.lito.a5launcher.functional.applyFuelDecisionAndRecordPartialReset
 import com.lito.a5launcher.model.DoorStatus
+import com.lito.a5launcher.model.TurnSignalsState
+import com.lito.a5launcher.model.VehicleClimateState
+import com.lito.a5launcher.model.VehicleImmediateState
+import com.lito.a5launcher.model.VehicleLightsState
 import com.szchoiceway.eventcenter.ICallbackfn
 import com.szchoiceway.eventcenter.IEventService
 import kotlinx.coroutines.CoroutineScope
@@ -299,6 +306,15 @@ class TelemetryService : Service() {
     private val _lightsOnFlow = MutableStateFlow<Boolean?>(null)
     val lightsOnFlow: StateFlow<Boolean?> = _lightsOnFlow.asStateFlow()
 
+    private val _vehicleLightsFlow = MutableStateFlow(VehicleLightsState())
+    val vehicleLightsFlow: StateFlow<VehicleLightsState> = _vehicleLightsFlow.asStateFlow()
+
+    private val _turnSignalsFlow = MutableStateFlow(TurnSignalsState())
+    val turnSignalsFlow: StateFlow<TurnSignalsState> = _turnSignalsFlow.asStateFlow()
+
+    private val _climateFlow = MutableStateFlow(VehicleClimateState())
+    val climateFlow: StateFlow<VehicleClimateState> = _climateFlow.asStateFlow()
+
     private var rawGearType = 0
     private val _calculatedGearFlow = MutableStateFlow("—")
     val calculatedGearFlow: StateFlow<String> = _calculatedGearFlow.asStateFlow()
@@ -340,7 +356,28 @@ class TelemetryService : Service() {
     lateinit var functionalEventSettings: FunctionalEventSettings
         private set
     private lateinit var functionalEventTelemetryRecorder: FunctionalEventTelemetryRecorder
+    private lateinit var vehicleTraceRecorder: VehicleTraceRecorder
     private lateinit var functionalEventPublisher: FunctionalEventPublisher
+    @Volatile private var lastSummaryClimateText: String? = null
+    @Volatile private var lastSummaryBytes: ByteArray? = null
+    private var lastTracedDoors: DoorStatus? = null
+    private var lastTracedImmediateState: VehicleImmediateState? = null
+    private var lastTracedLights: VehicleLightsState? = null
+    private var lastTracedTurnSignals: TurnSignalsState? = null
+    private var lastTracedAttitudeHex: String? = null
+    private var lastTracedFrontClimateHex: String? = null
+    private var lastTracedRearClimateHex: String? = null
+    private var eventCenterReceiverRegistered = false
+    private val eventCenterBroadcastReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            val action = intent?.action ?: return
+            val snapshot = Intent(intent)
+            val receivedAt = SystemClock.elapsedRealtime()
+            scope.launch {
+                handleEventCenterBroadcast(action, snapshot, receivedAt)
+            }
+        }
+    }
     private val tripPreferences by lazy {
         getSharedPreferences(TRIP_PREFS, Context.MODE_PRIVATE)
     }
@@ -420,10 +457,22 @@ class TelemetryService : Service() {
 
     private val mDashBoardCallback = object : ICallbackfn.Stub() {
         override fun notifyEvt(msg_what: Int, arg1: Int, arg2: Int, bArr: ByteArray?, str: String?) {
-            // Drop ignored EventCenter frames (e.g. msg_what 95/96) before allocating a coroutine.
-            when (msg_what) {
-                90, 93 -> if (bArr == null) return
-                91 -> Unit
+            // Fast-path dedup for 10 Hz summary frames before allocating a coroutine.
+            val payloadBytes: ByteArray? = when (msg_what) {
+                90, 93 -> if (bArr == null) return else bArr
+                91 -> bArr
+                95 -> {
+                    val normalized = str?.trim().orEmpty()
+                    if (normalized.isEmpty() || normalized == lastSummaryClimateText) return
+                    lastSummaryClimateText = normalized
+                    null
+                }
+                96 -> {
+                    if (bArr == null || bArr.size < 10) return
+                    val previous = lastSummaryBytes
+                    if (previous != null && previous.contentEquals(bArr)) return
+                    bArr.copyOf().also { lastSummaryBytes = it }
+                }
                 else -> return
             }
             val eventSource = if (replayActive) {
@@ -435,7 +484,7 @@ class TelemetryService : Service() {
             scope.launch {
                 when (msg_what) {
                     90 -> coreTelemetryMutex.withLock { // Core Telemetry
-                        TelemetryDecoder.decodeCore(bArr!!)?.let { telemetry ->
+                        TelemetryDecoder.decodeCore(payloadBytes!!)?.let { telemetry ->
                             latestCoreTelemetry = telemetry
                             rawGearType = try {
                                 mEvtService?.getGearType() ?: rawGearType
@@ -552,18 +601,57 @@ class TelemetryService : Service() {
                         }
                     }
                     93 -> { // Door Status
-                        TelemetryDecoder.decodeDoors(bArr!!)?.let {
-                            _doorStatusFlow.value = it
+                        TelemetryDecoder.decodeDoors(payloadBytes!!)?.let { doors ->
+                            _doorStatusFlow.value = doors
+                            if (doors != lastTracedDoors) {
+                                lastTracedDoors = doors
+                                vehicleTraceRecorder.recordDoorsChanged(doors, eventSource)
+                            }
                         }
                     }
-                    91 -> { // Async notification for Handbrake / Seatbelts changed
-                        if (replayActive && bArr != null && bArr.size >= 6) {
-                            // In this capture bit 3 toggles with the parking-brake
-                            // notification. Belt state is replayed independently
-                            // from the captured SysVarProvider changes.
-                            _parkingBrakeFlow.value = (bArr[5].toInt() and 0x08) != 0
-                        } else {
+                    91 -> { // Immediate vehicle state (00/A1/10): lights, blinkers, handbrake, belt, gear
+                        if (payloadBytes != null) {
+                            TelemetryDecoder.decodeImmediateState(payloadBytes)?.let { state ->
+                                applyImmediateVehicleState(
+                                    state = state,
+                                    rawHex = TelemetryDecoder.formatBytesHex(payloadBytes),
+                                    source = eventSource,
+                                )
+                            }
+                        }
+                        if (!replayActive) {
                             updateVitalsFromProvider()
+                        }
+                    }
+                    95 -> { // Climate temperature summary string from CarAirStruct
+                        val summaryText = str?.trim().orEmpty()
+                        val parsed = TelemetryDecoder.decodeClimateSummaryText(
+                            summaryText,
+                            allowDefaultLoPair = _climateFlow.value.available,
+                        )
+                        if (parsed != null) {
+                            val current = _climateFlow.value
+                            val updated = current.copy(
+                                available = true,
+                                powerOn = if (current.available) current.powerOn else true,
+                                leftTemp = parsed.first ?: current.leftTemp,
+                                rightTemp = parsed.second ?: current.rightTemp,
+                                updatedAtElapsedMs = SystemClock.elapsedRealtime(),
+                            )
+                            if (!updated.sameContentAs(current)) {
+                                _climateFlow.value = updated
+                            }
+                        }
+                        vehicleTraceRecorder.recordClimateSummary(
+                            rawText = summaryText,
+                            left = parsed?.first,
+                            right = parsed?.second,
+                            source = eventSource,
+                        )
+                    }
+                    96 -> { // 10-byte summary: gear, small lights, blinkers, 6-byte attitude
+                        TelemetryDecoder.decodeSummaryState(payloadBytes!!)?.let { summary ->
+                            applySummaryVehicleState(summary, eventSource)
                         }
                     }
                 }
@@ -680,6 +768,17 @@ class TelemetryService : Service() {
         }.onFailure {
             Log.w(TAG, "SysVar observer unavailable: ${it.message}")
         }
+        runCatching {
+            ContextCompat.registerReceiver(
+                this,
+                eventCenterBroadcastReceiver,
+                EventCenterContracts.createBroadcastFilter(),
+                ContextCompat.RECEIVER_EXPORTED,
+            )
+            eventCenterReceiverRegistered = true
+        }.onFailure {
+            Log.w(TAG, "EventCenter broadcast receiver unavailable: ${it.message}")
+        }
         startEventServiceConnection(initialDelayMs = 0L)
         // The provider does not exist in the emulator. The capture did not store
         // its belt value, so replay starts with the belt buckled.
@@ -702,6 +801,10 @@ class TelemetryService : Service() {
         persistTripSession(now = destroyedAt, force = true)
         persistDistanceSinceRefuel(synchronously = true)
         runCatching { contentResolver.unregisterContentObserver(providerObserver) }.let { }
+        if (eventCenterReceiverRegistered) {
+            eventCenterReceiverRegistered = false
+            runCatching { unregisterReceiver(eventCenterBroadcastReceiver) }.let { }
+        }
         stopTelemetryReplay()
         unbindEventService()
         scope.cancel()
@@ -756,6 +859,205 @@ class TelemetryService : Service() {
         functionalEventTelemetryRecorder = FunctionalEventTelemetryRecorder {
                 category, type, context, source ->
             publishFunctionalEvent(category, type, context, source = source)
+        }
+        vehicleTraceRecorder = VehicleTraceRecorder { category, type, context, source ->
+            publishFunctionalEvent(category, type, context, source = source)
+        }
+    }
+
+    fun recordMmiKeyEvent(keyCode: Int, keyName: String, repeatCount: Int) {
+        if (!::functionalEventSettings.isInitialized || !::vehicleTraceRecorder.isInitialized) return
+        if (!functionalEventSettings.snapshot().captures(FunctionalEventCategory.MMI_INPUT)) return
+        val source = if (replayActive) {
+            FunctionalEventSource.REPLAY
+        } else {
+            FunctionalEventSource.EVENT_CENTER
+        }
+        scope.launch {
+            vehicleTraceRecorder.recordMmiKeyEvent(keyCode, keyName, repeatCount, source)
+        }
+    }
+
+    private fun applyImmediateVehicleState(
+        state: VehicleImmediateState,
+        rawHex: String,
+        source: FunctionalEventSource,
+    ) {
+        if (replayActive) {
+            _parkingBrakeFlow.value = state.handbrake
+        }
+        if (state.lights != _vehicleLightsFlow.value) {
+            _vehicleLightsFlow.value = state.lights
+        }
+        if (!replayActive) {
+            _lightsOnFlow.value = state.lights.anyActive
+        }
+        if (state.turnSignals != _turnSignalsFlow.value) {
+            _turnSignalsFlow.value = state.turnSignals
+        }
+        if (state.lights != lastTracedLights) {
+            lastTracedLights = state.lights
+            vehicleTraceRecorder.recordLightsChanged(state.lights, origin = "msg91", source = source)
+        }
+        if (state.turnSignals != lastTracedTurnSignals) {
+            lastTracedTurnSignals = state.turnSignals
+            vehicleTraceRecorder.recordTurnSignalsChanged(
+                state.turnSignals,
+                origin = "msg91",
+                source = source,
+            )
+        }
+        if (state != lastTracedImmediateState) {
+            lastTracedImmediateState = state
+            vehicleTraceRecorder.recordImmediateVehicleState(state, rawHex, source)
+        }
+    }
+
+    private fun applySummaryVehicleState(
+        summary: com.lito.a5launcher.model.VehicleSummaryState,
+        source: FunctionalEventSource,
+    ) {
+        val currentLights = _vehicleLightsFlow.value
+        val updatedLights = currentLights.copy(position = summary.smallLight)
+        if (updatedLights != currentLights) {
+            _vehicleLightsFlow.value = updatedLights
+            if (!replayActive) {
+                _lightsOnFlow.value = updatedLights.anyActive
+            }
+            if (updatedLights != lastTracedLights) {
+                lastTracedLights = updatedLights
+                vehicleTraceRecorder.recordLightsChanged(
+                    updatedLights,
+                    origin = "msg96",
+                    source = source,
+                )
+            }
+        }
+        val signals = TurnSignalsState(left = summary.leftTurn, right = summary.rightTurn)
+        if (signals != _turnSignalsFlow.value) {
+            _turnSignalsFlow.value = signals
+        }
+        if (signals != lastTracedTurnSignals) {
+            lastTracedTurnSignals = signals
+            vehicleTraceRecorder.recordTurnSignalsChanged(signals, origin = "msg96", source = source)
+        }
+        if (summary.hasNonZeroAttitude && summary.attitudeHex != lastTracedAttitudeHex) {
+            lastTracedAttitudeHex = summary.attitudeHex
+            vehicleTraceRecorder.recordAttitude(summary, source)
+        }
+    }
+
+    private fun handleEventCenterBroadcast(action: String, intent: Intent, receivedAtMs: Long) {
+        val source = FunctionalEventSource.EVENT_CENTER
+        when (action) {
+            EventCenterContracts.ACTION_SEND_MCU_DATA,
+            EventCenterContracts.ACTION_SEND_AIR_DATA,
+            -> {
+                val extraKey = if (action == EventCenterContracts.ACTION_SEND_AIR_DATA) {
+                    EventCenterContracts.EXTRA_AIR_DATA
+                } else {
+                    EventCenterContracts.EXTRA_MCU_DATA
+                }
+                val bytes = intent.getByteArrayExtra(extraKey) ?: return
+                val rawHex = TelemetryDecoder.formatBytesHex(bytes)
+                val front = TelemetryDecoder.decodeFrontClimateFrame(bytes, receivedAtMs)
+                if (front != null) {
+                    val current = _climateFlow.value
+                    if (!front.sameContentAs(current)) {
+                        _climateFlow.value = front
+                    }
+                    if (rawHex != lastTracedFrontClimateHex) {
+                        lastTracedFrontClimateHex = rawHex
+                        vehicleTraceRecorder.recordFrontClimate(front, rawHex, source)
+                    }
+                    return
+                }
+                val rear = TelemetryDecoder.decodeRearClimateFrame(bytes)
+                if (rear != null) {
+                    if (rawHex != lastTracedRearClimateHex) {
+                        lastTracedRearClimateHex = rawHex
+                        vehicleTraceRecorder.recordRearClimate(rear, rawHex, source)
+                    }
+                    return
+                }
+                vehicleTraceRecorder.recordRawMcuFrame(action, rawHex, source)
+            }
+            EventCenterContracts.ACTION_CAN_KEY_EVT -> {
+                val code = intent.getIntExtra(EventCenterContracts.EXTRA_CAN_KEY_CODE, -1)
+                if (code >= 0) {
+                    vehicleTraceRecorder.recordCanKey(
+                        code = code,
+                        keyName = EventCenterContracts.mcuCanKeyName(code),
+                        source = source,
+                    )
+                }
+            }
+            EventCenterContracts.ACTION_MMI_FOCUS_MOVE -> {
+                val code = intent.getIntExtra(EventCenterContracts.EXTRA_MMI_FOCUS_MOVE, -1)
+                if (code >= 0) {
+                    vehicleTraceRecorder.recordMmiFocusMove(
+                        code = code,
+                        direction = EventCenterContracts.mmiFocusMoveName(code),
+                        source = source,
+                    )
+                }
+            }
+            EventCenterContracts.ACTION_GEAR_TYPE_CHANGE -> {
+                val gear = intent.getIntExtra(EventCenterContracts.EXTRA_GEAR_TYPE, -1)
+                if (gear >= 0) {
+                    rawGearType = gear
+                    vehicleTraceRecorder.recordGearBroadcast(gear, source)
+                }
+            }
+            EventCenterContracts.ACTION_BACKCAR_START ->
+                vehicleTraceRecorder.recordReverseCamera(active = true, source = source)
+            EventCenterContracts.ACTION_BACKCAR_END ->
+                vehicleTraceRecorder.recordReverseCamera(active = false, source = source)
+            EventCenterContracts.ACTION_ORIGINAL_START ->
+                vehicleTraceRecorder.recordOemScreen(active = true, source = source)
+            EventCenterContracts.ACTION_ORIGINAL_END ->
+                vehicleTraceRecorder.recordOemScreen(active = false, source = source)
+            EventCenterContracts.ACTION_BT_STATE -> {
+                val raw = intent.getIntExtra(EventCenterContracts.EXTRA_BT_STATE, -1)
+                if (raw >= 0) {
+                    vehicleTraceRecorder.recordBluetoothState(
+                        connected = raw > 0,
+                        rawState = raw,
+                        source = source,
+                    )
+                }
+            }
+            EventCenterContracts.ACTION_BT_PHONE_CALL -> {
+                val raw = intent.getIntExtra(EventCenterContracts.EXTRA_BT_PHONE_CALL, -1)
+                if (raw >= 0) {
+                    vehicleTraceRecorder.recordBluetoothCall(
+                        active = raw > 0,
+                        rawState = raw,
+                        source = source,
+                    )
+                }
+            }
+            EventCenterContracts.ACTION_AUTO_PARK_STATUS -> {
+                val active = intent.getBooleanExtra(EventCenterContracts.EXTRA_AUTO_PARK_STATUS, false)
+                vehicleTraceRecorder.recordVoiceAlert(
+                    alertKey = "autoPark",
+                    alertValue = if (active) 1 else 0,
+                    source = source,
+                )
+            }
+            EventCenterContracts.ACTION_CAN_VER_CHANGE ->
+                vehicleTraceRecorder.recordMcuVersionChange(source)
+            EventCenterContracts.ACTION_TXZ_VOICE_ALERT -> {
+                val key = intent.getStringExtra(EventCenterContracts.EXTRA_TXZ_VOICE_KEY)
+                    ?.takeIf { it.isNotBlank() } ?: "unknown"
+                val value = intent.getIntExtra(EventCenterContracts.EXTRA_TXZ_VOICE_VALUE, 0)
+                vehicleTraceRecorder.recordVoiceAlert(key, value, source)
+            }
+            EventCenterContracts.ACTION_DIAGNOSIS_MESSAGE -> {
+                val detail = intent.extras?.keySet()?.sorted()?.joinToString(",")
+                    ?.ifEmpty { "empty" } ?: "empty"
+                vehicleTraceRecorder.recordDiagnosis(detail, source)
+            }
         }
     }
 
@@ -1260,7 +1562,13 @@ class TelemetryService : Service() {
                             is ReplayPayload.Provider -> when (payload.key) {
                                 KESAIWEI_RECORD_BELT -> _seatbeltFlow.value = payload.enabled
                                 KESAIWEI_RECORD_PARK -> _parkingBrakeFlow.value = payload.enabled
-                                KSW_DATA_SMALL_LIGHT_ON -> _lightsOnFlow.value = payload.enabled
+                                KSW_DATA_SMALL_LIGHT_ON -> {
+                                    val updatedLights = _vehicleLightsFlow.value.copy(
+                                        position = payload.enabled,
+                                    )
+                                    _vehicleLightsFlow.value = updatedLights
+                                    _lightsOnFlow.value = updatedLights.anyActive
+                                }
                             }
                         }
                         replayedEvents++
@@ -1371,7 +1679,21 @@ class TelemetryService : Service() {
         val lightsOn = getRecordBooleanOrNull(KSW_DATA_SMALL_LIGHT_ON)
         _parkingBrakeFlow.value = parkingBrake ?: _parkingBrakeFlow.value
         _seatbeltFlow.value = seatbelt ?: _seatbeltFlow.value
-        if (lightsOn != null) _lightsOnFlow.value = lightsOn
+        if (lightsOn != null) {
+            val updatedLights = _vehicleLightsFlow.value.copy(position = lightsOn)
+            if (updatedLights != _vehicleLightsFlow.value) {
+                _vehicleLightsFlow.value = updatedLights
+                if (updatedLights != lastTracedLights) {
+                    lastTracedLights = updatedLights
+                    vehicleTraceRecorder.recordLightsChanged(
+                        updatedLights,
+                        origin = "sysvar",
+                        source = FunctionalEventSource.EVENT_CENTER,
+                    )
+                }
+            }
+            _lightsOnFlow.value = updatedLights.anyActive
+        }
         Log.d(
             TAG,
             "Vitals updated: Handbrake=$parkingBrake, Seatbelt=$seatbelt, Lights=$lightsOn",

@@ -45,6 +45,7 @@ import androidx.compose.ui.unit.dp
 import com.lito.a5launcher.JourneyStatisticsSnapshot
 import com.lito.a5launcher.R
 import com.lito.a5launcher.model.DoorStatus
+import com.lito.a5launcher.model.VehicleLightsState
 import com.lito.a5launcher.ui.components.FooterBlockItem
 import com.lito.a5launcher.ui.components.FuelSegmentTone
 import com.lito.a5launcher.ui.components.OemCockpitTokens
@@ -283,7 +284,21 @@ internal fun FuelPumpIcon(color: Color, modifier: Modifier = Modifier) {
 }
 
 internal enum class WitnessType { Seatbelt, Parking, Lights }
+internal enum class LightsWitnessMode { OFF, POSITION, LOW_BEAM, HIGH_BEAM, AUTO_HIGH_BEAM }
 private enum class DoorRegion { Body, FrontLeft, FrontRight, RearLeft, RearRight }
+
+internal val HighBeamBlue = Color(0xFF2B7BFF)
+
+internal fun resolveLightsWitnessMode(
+    lights: VehicleLightsState,
+    fallbackActive: Boolean,
+): LightsWitnessMode = when {
+    lights.autoHighBeam -> LightsWitnessMode.AUTO_HIGH_BEAM
+    lights.highBeam -> LightsWitnessMode.HIGH_BEAM
+    lights.lowBeam -> LightsWitnessMode.LOW_BEAM
+    lights.position || fallbackActive -> LightsWitnessMode.POSITION
+    else -> LightsWitnessMode.OFF
+}
 
 /** Door, seatbelt, parking brake and lights witnesses; [scale] 1 keeps the original 30/34/38 dp. */
 @Composable
@@ -299,7 +314,7 @@ internal fun WitnessGroup(
         DoorStatusWitness(state.doors.value, scale)
         StatusWitness(state.seatbeltAlert.value, WitnessType.Seatbelt, scale)
         StatusWitness(state.parkingBrake.value, WitnessType.Parking, scale)
-        StatusWitness(state.lightsActive.value, WitnessType.Lights, scale)
+        LightsStatusWitness(state.vehicleLights.value, state.lightsActive.value, scale)
     }
     if (vertical) {
         Column(
@@ -371,6 +386,133 @@ private fun DoorLayer(region: DoorRegion, color: Color, size: Dp) {
                 }
             },
     )
+}
+
+@Composable
+internal fun LightsStatusWitness(
+    lights: VehicleLightsState,
+    fallbackActive: Boolean,
+    scale: Float = 1f,
+) {
+    val tokens = LocalHomeTokens.current
+    val mode = resolveLightsWitnessMode(lights, fallbackActive)
+    val active = mode != LightsWitnessMode.OFF
+    val color = when (mode) {
+        LightsWitnessMode.OFF -> tokens.witnessInactive
+        LightsWitnessMode.POSITION,
+        LightsWitnessMode.LOW_BEAM,
+        -> tokens.witnessLights
+        LightsWitnessMode.HIGH_BEAM,
+        LightsWitnessMode.AUTO_HIGH_BEAM,
+        -> HighBeamBlue
+    }
+    val iconSize = 38.dp * scale
+    val pulse = rememberWitnessPulse(active)
+    Box(Modifier.size(iconSize), contentAlignment = Alignment.Center) {
+        WitnessPulseRing(pulse, color)
+        when (mode) {
+            LightsWitnessMode.OFF,
+            LightsWitnessMode.POSITION,
+            -> Icon(
+                painter = painterResource(R.drawable.ic_witness_lights),
+                contentDescription = null,
+                tint = color,
+                modifier = Modifier.size(iconSize),
+            )
+            LightsWitnessMode.LOW_BEAM -> HeadlampBeamIcon(
+                color = color,
+                angledDown = true,
+                showAutoBadge = false,
+                modifier = Modifier.size(iconSize * .78f),
+            )
+            LightsWitnessMode.HIGH_BEAM -> HeadlampBeamIcon(
+                color = color,
+                angledDown = false,
+                showAutoBadge = false,
+                modifier = Modifier.size(iconSize * .78f),
+            )
+            LightsWitnessMode.AUTO_HIGH_BEAM -> HeadlampBeamIcon(
+                color = color,
+                angledDown = false,
+                showAutoBadge = true,
+                modifier = Modifier.size(iconSize * .78f),
+            )
+        }
+    }
+}
+
+@Composable
+private fun HeadlampBeamIcon(
+    color: Color,
+    angledDown: Boolean,
+    showAutoBadge: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    Canvas(modifier) {
+        val strokeWidth = size.minDimension * .095f
+        val stroke = Stroke(
+            width = strokeWidth,
+            cap = androidx.compose.ui.graphics.StrokeCap.Round,
+            join = androidx.compose.ui.graphics.StrokeJoin.Round,
+        )
+        // Lamp housing on the right half (ISO 7000 dipped/main beam convention).
+        val housing = Path().apply {
+            val leftX = size.width * .46f
+            val topY = size.height * .20f
+            val bottomY = size.height * .80f
+            val midY = size.height * .50f
+            moveTo(leftX, topY)
+            cubicTo(
+                size.width * .88f, topY,
+                size.width * .94f, midY,
+                size.width * .94f, midY,
+            )
+            cubicTo(
+                size.width * .94f, midY,
+                size.width * .88f, bottomY,
+                leftX, bottomY,
+            )
+            cubicTo(
+                size.width * .39f, size.height * .66f,
+                size.width * .39f, size.height * .34f,
+                leftX, topY,
+            )
+            close()
+        }
+        drawPath(housing, color, style = stroke)
+
+        // Three light beams on the left: angled downward for low beam, horizontal for high beam.
+        val dropY = if (angledDown) size.height * .12f else 0f
+        val beamYs = floatArrayOf(.27f, .50f, .73f)
+        beamYs.forEach { fracY ->
+            val y = size.height * fracY
+            drawLine(
+                color = color,
+                start = Offset(size.width * .32f, y),
+                end = Offset(size.width * .06f, y + dropY),
+                strokeWidth = strokeWidth,
+                cap = androidx.compose.ui.graphics.StrokeCap.Round,
+            )
+        }
+
+        if (showAutoBadge) {
+            // Crisp minimalist "A" glyph inside the lamp housing.
+            val ax = size.width * .65f
+            val top = size.height * .34f
+            val bottom = size.height * .66f
+            val halfW = size.width * .11f
+            val badgeStroke = strokeWidth * .82f
+            drawLine(color, Offset(ax, top), Offset(ax - halfW, bottom), badgeStroke, androidx.compose.ui.graphics.StrokeCap.Round)
+            drawLine(color, Offset(ax, top), Offset(ax + halfW, bottom), badgeStroke, androidx.compose.ui.graphics.StrokeCap.Round)
+            drawLine(
+                color,
+                Offset(ax - halfW * .58f, size.height * .55f),
+                Offset(ax + halfW * .58f, size.height * .55f),
+                badgeStroke,
+                androidx.compose.ui.graphics.StrokeCap.Round,
+            )
+        }
+    }
 }
 
 @Composable

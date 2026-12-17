@@ -3,15 +3,18 @@
 ## Sistema
 
 ```text
-Android Version: 14
+Android Version: 14 (14-864712070703017-CY2400X900)
 API Level: 34
 Security Patch Level: 2023-11-01
 Bootloader: unknown
-Build ID: QCOM 685-GT7HPro-GL-user-20260330.162110
+Build ID: QCOM 685-GT7HPro-GL-user-20261119.103722
+MCU Version: 023090gGS-ADg-EHU-MP.b-260113
+OEM APP Version: 20261119GT_K_GL
+Bluetooth: BLINK_2161_RELEASE0/2026:11:03:09:33:50 (Dual Bluetooth HdBT)
 Java VM: ART 2.1.0
 OpenGL ES: 3.2
 Kernel Architecture: aarch64
-Kernel Version: 4.19.157-perf (20260330.162110)
+Kernel Version: 4.19.157-perf (20261119)
 Root Access: No
 Google Play Services: 26.26.34 (190400-945364269)
 ```

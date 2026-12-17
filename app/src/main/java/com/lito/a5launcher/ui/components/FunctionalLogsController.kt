@@ -34,6 +34,7 @@ internal data class FunctionalLogsUiState(
         enabled = false,
         categories = FunctionalEventCategory.captureOptions.toSet(),
     ),
+    val selectedCategoryFilter: FunctionalEventCategory? = null,
     val events: List<FunctionalEvent> = emptyList(),
     val nextBeforeSequence: Long? = null,
     val expandedSequences: Set<Long> = emptySet(),
@@ -51,7 +52,11 @@ internal interface FunctionalLogsRepository {
     fun settings(): FunctionalEventSettingsSnapshot
     fun setGlobalEnabled(enabled: Boolean)
     fun setCategoryEnabled(category: FunctionalEventCategory, enabled: Boolean)
-    fun page(beforeSequence: Long?, limit: Int): FunctionalEventPage
+    fun page(
+        beforeSequence: Long?,
+        limit: Int,
+        categoryFilter: FunctionalEventCategory? = null,
+    ): FunctionalEventPage
     fun stats(): FunctionalEventJournalStats
     fun export(output: OutputStream): FunctionalEventArchiveManifest
     fun delete(scope: FunctionalLogsDeleteScope): Long
@@ -69,8 +74,11 @@ internal class JournalFunctionalLogsRepository(
     override fun setCategoryEnabled(category: FunctionalEventCategory, enabled: Boolean) =
         settingsStore.setCategoryEnabled(category, enabled)
 
-    override fun page(beforeSequence: Long?, limit: Int): FunctionalEventPage =
-        journal.page(beforeSequence, limit)
+    override fun page(
+        beforeSequence: Long?,
+        limit: Int,
+        categoryFilter: FunctionalEventCategory?,
+    ): FunctionalEventPage = journal.page(beforeSequence, limit, categoryFilter)
 
     override fun stats(): FunctionalEventJournalStats = journal.stats()
 
@@ -102,10 +110,15 @@ internal class FunctionalLogsController(
     val state: StateFlow<FunctionalLogsUiState> = _state.asStateFlow()
 
     suspend fun refresh(): Unit = pagingMutex.withLock {
+        val categoryFilter = _state.value.selectedCategoryFilter
         _state.value = _state.value.copy(initialLoading = true, loadError = null)
         runCatching {
             withContext(ioDispatcher) {
-                val page = repository.page(beforeSequence = null, limit = PAGE_SIZE)
+                val page = repository.page(
+                    beforeSequence = null,
+                    limit = PAGE_SIZE,
+                    categoryFilter = categoryFilter,
+                )
                 RefreshResult(
                     settings = repository.settings(),
                     page = page,
@@ -138,14 +151,27 @@ internal class FunctionalLogsController(
         }
     }
 
+    suspend fun selectCategoryFilter(category: FunctionalEventCategory?) {
+        if (_state.value.selectedCategoryFilter == category) return
+        _state.value = _state.value.copy(
+            selectedCategoryFilter = category,
+            events = emptyList(),
+            nextBeforeSequence = null,
+            endReached = false,
+            displayLimitReached = false,
+        )
+        refresh()
+    }
+
     suspend fun loadNextPage(): Unit = pagingMutex.withLock {
         val current = _state.value
         if (current.initialLoading || current.pageLoading || current.endReached) return@withLock
         val cursor = current.nextBeforeSequence ?: return@withLock
+        val categoryFilter = current.selectedCategoryFilter
         _state.value = current.copy(pageLoading = true, loadError = null)
         runCatching {
             withContext(ioDispatcher) {
-                repository.page(cursor, PAGE_SIZE)
+                repository.page(cursor, PAGE_SIZE, categoryFilter)
             }
         }.onSuccess { page ->
             val existing = _state.value.events
