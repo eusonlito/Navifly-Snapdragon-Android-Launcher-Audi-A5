@@ -308,7 +308,8 @@ El dispositivo utiliza dos paquetes independientes:
 - `bootlogo.zip`: imagen estática mostrada antes de la animación.
 
 El ejemplo listo para importar está en [`boot/default`](boot/default). Ambos
-paquetes están preparados para `2400×896` y comparten el mismo primer fotograma.
+paquetes usan `2400×896`. El logo estático se reduce a dos tercios del primer
+fotograma para compensar la ampliación de 1,5× observada en el A5.
 
 ### Importación Recomendada
 

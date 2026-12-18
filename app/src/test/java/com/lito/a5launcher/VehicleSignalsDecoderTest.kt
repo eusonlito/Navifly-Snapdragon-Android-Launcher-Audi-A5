@@ -12,6 +12,7 @@ import com.lito.a5launcher.model.ClimateTemperature
 import com.lito.a5launcher.model.ParkingRadarState
 import com.lito.a5launcher.model.VehicleClimateState
 import com.lito.a5launcher.model.VehicleLightsState
+import com.lito.a5launcher.ui.components.panelAirflow
 import com.lito.a5launcher.ui.home.LightsWitnessMode
 import com.lito.a5launcher.ui.home.resolveLightsWitnessMode
 import org.junit.Assert.assertEquals
@@ -23,6 +24,23 @@ import org.junit.Test
 import java.nio.file.Files
 
 class VehicleSignalsDecoderTest {
+
+    @Test
+    fun `automatic air distribution is distinct from manual all outlets and automatic fan speed`() {
+        fun panel(directions: Int, fan: Int = 0, power: Int = 0x80) =
+            TelemetryDecoder.decodeFrontClimateFrame(
+                byteArrayOf(0xF2.toByte(), 0, 0xA1.toByte(), 0x06, 0x1C,
+                    power.toByte(), directions.toByte(), 12, 12, fan.toByte(), 0),
+            )!!.panelAirflow()
+
+        val auto = ClimateAirflow(auto = true)
+        assertEquals(auto, panel(0x10))
+        assertEquals(auto, panel(0xF0))
+        assertEquals(auto, panel(0x01))
+        assertEquals(ClimateAirflow(up = true, front = true, down = true), panel(0xE0, fan = 0x14))
+        assertEquals(ClimateAirflow(front = true), panel(0x41))
+        assertEquals(ClimateAirflow(), panel(0x11, power = 0))
+    }
 
     @Test
     fun `decodes 00 A1 10 lights blinkers handbrake belt and gear`() {

@@ -48,9 +48,22 @@ frame_properties=$(identify -format '%wx%h %[opaque]' "$test_dir/frame-check.png
   tr '[:upper:]' '[:lower:]')
 [[ "$frame_properties" == "2400x896 true" ]]
 # ImageMagick 6 prints "0"; ImageMagick 7 prints "0 (0)". Keep the absolute count.
-pixel_difference=$(compare -metric AE "$test_dir/frame-check.png" \
+pixel_difference=$(compare -metric AE "$test_dir/bootlogo.png" \
   "$test_dir/logo-check.bmp" null: 2>&1 | awk 'NF { value = $1 } END { print value }' || true)
 [[ "$pixel_difference" == "0" ]]
+
+# The centered white rectangle should occupy two thirds of its animated size.
+for image in frame-check.png logo-check.bmp; do
+  convert "$test_dir/$image" -threshold 50% -trim -format '%w %h %X %Y\n' info:
+done | awk '
+  function abs(x) { return x < 0 ? -x : x }
+  NR == 1 { w = $1; h = $2 }
+  NR == 2 {
+    if (abs($1 - w * 2 / 3) > 1 || abs($2 - h * 2 / 3) > 1) exit 1
+    if (abs($3 + $1 / 2 - 1200) > 1.5 || abs($4 + $2 / 2 - 448) > 1.5) exit 1
+  }
+  END { if (NR != 2) exit 1 }
+'
 
 # A 4:3 source must have equal-coloured side padding rather than being cropped.
 left_pixel=$(convert "$test_dir/frame-check.png" -format '%[hex:p{0,448}]' info:)

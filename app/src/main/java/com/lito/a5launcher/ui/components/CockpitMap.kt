@@ -662,10 +662,12 @@ internal fun CockpitMap(
                     .padding(bottom = 3.dp),
             )
 
+            // Keep the alert still through both phases of a flashing turn signal.
+            val signalClearance = if (poiApproach != null) TurnSignalHeight + 8.dp else 0.dp
             Column(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
-                    .padding(top = 12.dp),
+                    .padding(top = TurnSignalTop + signalClearance),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {

@@ -112,9 +112,14 @@ bootlogo.zip
     └── logo_customer1.bmp
 ```
 
-El bitmap es Windows BMP3, RGB de 24 bits, sin compresión ni transparencia. Se
-genera desde `frame-00000.png`; por tanto, coincide con el comienzo de la
-animación. El ZIP también utiliza `store`.
+El bitmap es Windows BMP3, RGB de 24 bits, sin compresión ni transparencia.
+El ZIP también utiliza `store`.
+
+En la grabación del A5, los mismos aros ocupaban unos 324 píxeles de ancho
+durante la fase estática y 216 al empezar Android. Para compensar esa relación
+de 1,5×, el generador reduce `frame-00000.png` a 1600 píxeles de ancho, conserva
+su proporción y lo centra sobre el fondo de 2400×896. El PNG de vista previa
+refleja el bitmap importado. La animación conserva su escala original.
 
 ## Verificación automática
 

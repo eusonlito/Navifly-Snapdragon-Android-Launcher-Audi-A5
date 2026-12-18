@@ -138,9 +138,14 @@ internal fun ClimateMapOverlayHost(
     }
 }
 
-/**
- * Single-zone Audi Virtual Cockpit climate stage replacing the map area.
- */
+internal fun VehicleClimateState.panelAirflow(): ClimateAirflow {
+    if (!powerOn) return ClimateAirflow()
+    val zone = if (leftAirflow.anyDirection) leftAirflow else rightAirflow
+    // AUTO can arrive together with the outlets currently selected by the controller.
+    return if (zone.auto) ClimateAirflow(auto = true) else zone
+}
+
+/** Single-zone Audi Virtual Cockpit climate stage replacing the map area. */
 @Composable
 internal fun ClimateMapPanel(
     climate: VehicleClimateState,
@@ -153,7 +158,7 @@ internal fun ClimateMapPanel(
     val locale = LocalConfiguration.current.locales[0]
 
     val temperature = climate.leftTemp ?: climate.rightTemp
-    val airflow = if (climate.leftAirflow.anyDirection) climate.leftAirflow else climate.rightAirflow
+    val airflow = climate.panelAirflow()
     val fanSpeed = (climate.leftFanSpeed ?: climate.rightFanSpeed ?: 0).coerceIn(0, MAX_FAN_SEGMENTS)
     val fanAuto = climate.powerOn && (climate.leftFanAuto || climate.rightFanAuto)
     val accent = climateAccentColor(temperature, climate.powerOn)
@@ -217,6 +222,22 @@ internal fun ClimateMapPanel(
                     .offset(x = rightBleed)
                     .size(width = cabinWidth, height = cabinHeight),
             )
+
+            if (airflow.auto) {
+                Box(
+                    modifier = Modifier.align(Alignment.TopEnd)
+                        .width(rightZoneWidth)
+                        .height((cardHeight - cabinHeight) / 2),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    ClimateModePill(
+                        label = stringResource(R.string.climate_badge_auto),
+                        accent = accent,
+                        highlighted = true,
+                        compact = compact,
+                    )
+                }
+            }
 
             // Left block (37%): centered temperature, glowing divider, pill fan bar,
             // left-aligned fan icon, centered speed number, right-aligned compact "A" auto indicator
@@ -471,9 +492,9 @@ private fun CabinAirflowStage(
             val h = size.height
             fun pt(fx: Float, fy: Float) = Offset(w * fx, h * fy)
 
-            val showUp = powerOn && (airflow.up || (airflow.auto && !airflow.front && !airflow.down))
-            val showFront = powerOn && (airflow.front || (airflow.auto && !airflow.up && !airflow.down))
-            val showDown = powerOn && (airflow.down || (airflow.auto && !airflow.up && !airflow.front))
+            val showUp = airflow.up
+            val showFront = airflow.front
+            val showDown = airflow.down
             val hintColor = Color.White.copy(alpha = if (powerOn) .07f else .03f)
 
             // 1. Arriba (top dash defroster vent)

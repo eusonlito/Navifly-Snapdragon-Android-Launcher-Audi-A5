@@ -6,6 +6,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -20,6 +21,8 @@ import androidx.compose.ui.unit.dp
 import com.lito.a5launcher.model.TurnSignalsState
 
 private val TurnSignalGreen = Color(0xFF1CE872)
+internal val TurnSignalTop = 12.dp
+internal val TurnSignalHeight = 32.dp
 
 /**
  * Non-intrusive Audi-style turn-signal chevrons rendered at the top center
@@ -36,7 +39,8 @@ internal fun BoxScope.VehicleSignalsHud(
         turnSignalsState = turnSignalsState,
         modifier = Modifier
             .align(Alignment.TopCenter)
-            .padding(top = 12.dp),
+            .padding(top = TurnSignalTop)
+            .height(TurnSignalHeight),
     )
 }
 
@@ -53,7 +57,7 @@ private fun TurnSignalsBanner(
             .clip(RoundedCornerShape(999.dp))
             .background(Color.Black.copy(alpha = .58f))
             .border(1.dp, TurnSignalGreen.copy(alpha = .45f), RoundedCornerShape(999.dp))
-            .padding(horizontal = 18.dp, vertical = 7.dp),
+            .padding(horizontal = 18.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(26.dp),
     ) {

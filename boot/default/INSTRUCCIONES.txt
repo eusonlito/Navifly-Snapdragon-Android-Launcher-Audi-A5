@@ -2,7 +2,8 @@ Paquete de arranque reproducible generado desde bootanimation.mp4.
 
 Resolución: 2400x896. Cadencia: 24 fps. Bucle: continuo.
 Escalado proporcional sin recorte ni deformación. Fondo detectado: #000000.
-bootlogo.zip usa exactamente el primer fotograma de bootanimation.zip.
+bootlogo.zip centra el primer fotograma a dos tercios de su tamaño para
+compensar la ampliación de 1,5× observada durante el arranque del A5.
 
 Para regenerarlo desde la raíz del repositorio:
 

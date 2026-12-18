@@ -303,7 +303,8 @@ The device imports two independent packages:
 - `bootlogo.zip`: the static image shown before the animation.
 
 The ready-to-import example lives in [`boot/default`](boot/default). Both
-packages target 2400×896 and share exactly the same first frame.
+packages target 2400×896. The static logo is scaled to two thirds of the
+first frame to compensate for the 1.5× magnification observed on the A5.
 
 ### Recommended Import Order
 

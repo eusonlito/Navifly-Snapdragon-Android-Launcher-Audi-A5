@@ -3,6 +3,8 @@ set -euo pipefail
 
 readonly CANVAS_WIDTH=2400
 readonly CANVAS_HEIGHT=896
+# The A5 shows the static logo at 1.5x the Android scale (324 vs 216 px on camera).
+readonly LOGO_WIDTH=$((CANVAS_WIDTH * 2 / 3))
 readonly GIF_WIDTH=1200
 readonly GIF_HEIGHT=448
 readonly MAX_FPS=30
@@ -137,9 +139,10 @@ printf '%s %s %s\np 0 0 part0\n\n' \
   "$CANVAS_WIDTH" "$CANVAS_HEIGHT" "$fps" > "$build_dir/animation/desc.txt"
 
 first_frame="$build_dir/animation/part0/frame-00000.png"
-cp -- "$first_frame" "$build_dir/bootlogo.png"
 convert "$first_frame" -background "#$background_hex" -alpha remove -alpha off \
-  -type TrueColor "BMP3:$build_dir/logo/2400_900/logo_customer1.bmp"
+  -resize "${LOGO_WIDTH}x" -gravity center -extent "${CANVAS_WIDTH}x${CANVAS_HEIGHT}" \
+  -depth 8 "PNG24:$build_dir/bootlogo.png"
+convert "$build_dir/bootlogo.png" -type TrueColor "BMP3:$build_dir/logo/2400_900/logo_customer1.bmp"
 
 gif_filter="[0:v]fps=$gif_fps,scale=${GIF_WIDTH}:${GIF_HEIGHT}:force_original_aspect_ratio=decrease,pad=${GIF_WIDTH}:${GIF_HEIGHT}:(ow-iw)/2:(oh-ih)/2:${background_color},split[gif_a][gif_b];[gif_a]palettegen=max_colors=256:stats_mode=full[gif_palette];[gif_b][gif_palette]paletteuse=dither=sierra2_4a[gif]"
 ffmpeg -v error -i "$video_path" -an -filter_complex "$gif_filter" -map '[gif]' \
