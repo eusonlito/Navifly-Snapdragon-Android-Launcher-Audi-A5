@@ -30,6 +30,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -47,6 +48,7 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -149,8 +151,11 @@ internal fun ParkingRadarMapPanel(
         val compact = maxWidth < 520.dp || panelHeight < 290.dp
         val calloutHorizontalPadding = 22.dp
         val calloutWidth = 136.dp
+        val calloutLineEdgeMargin = 6.dp
         val frontCalloutBaseY = panelHeight * .245f
         val rearCalloutBaseY = panelHeight * .815f
+        var frontCalloutWidthPx by remember { mutableIntStateOf(0) }
+        var rearCalloutWidthPx by remember { mutableIntStateOf(0) }
         val cardShape = RoundedCornerShape(22.dp)
         val borderBrush = Brush.linearGradient(
             colors = listOf(
@@ -329,10 +334,19 @@ internal fun ParkingRadarMapPanel(
                         } else {
                             PdcFarColor.copy(alpha = .45f)
                         }
+                        val edgeMarginPx = calloutLineEdgeMargin.toPx()
+                        val slotWidthPx = calloutWidth.toPx()
+                        val slotPaddingPx = calloutHorizontalPadding.toPx()
                         val frontBaseY = frontCalloutBaseY.toPx()
-                        val frontStartX = calloutHorizontalPadding.toPx()
+                        val frontCenterX = slotPaddingPx + slotWidthPx / 2f
+                        val frontHalfW = if (frontCalloutWidthPx > 0) {
+                            frontCalloutWidthPx / 2f
+                        } else {
+                            slotWidthPx * .38f
+                        }
+                        val frontStartX = (frontCenterX - frontHalfW - edgeMarginPx).coerceAtLeast(8.dp.toPx())
                         val frontElbowX = (cx - carW * .95f)
-                            .coerceAtLeast(frontStartX + calloutWidth.toPx() + 8.dp.toPx())
+                            .coerceAtLeast(frontCenterX + frontHalfW + 10.dp.toPx())
                         val frontTarget = Offset(cx, carTop + 2.dp.toPx())
                         drawCalloutLeader(
                             start = Offset(frontStartX, frontBaseY),
@@ -347,9 +361,16 @@ internal fun ParkingRadarMapPanel(
                             PdcFarColor.copy(alpha = .45f)
                         }
                         val rearBaseY = rearCalloutBaseY.toPx()
-                        val rearStartX = size.width - calloutHorizontalPadding.toPx()
+                        val rearCenterX = size.width - slotPaddingPx - slotWidthPx / 2f
+                        val rearHalfW = if (rearCalloutWidthPx > 0) {
+                            rearCalloutWidthPx / 2f
+                        } else {
+                            slotWidthPx * .38f
+                        }
+                        val rearStartX = (rearCenterX + rearHalfW + edgeMarginPx)
+                            .coerceAtMost(size.width - 8.dp.toPx())
                         val rearElbowX = (cx + carW * .95f)
-                            .coerceAtMost(rearStartX - calloutWidth.toPx() - 8.dp.toPx())
+                            .coerceAtMost(rearCenterX - rearHalfW - 10.dp.toPx())
                         val rearTarget = Offset(cx, carBottom - 2.dp.toPx())
                         drawCalloutLeader(
                             start = Offset(rearStartX, rearBaseY),
@@ -387,14 +408,15 @@ internal fun ParkingRadarMapPanel(
                     modifier = Modifier
                         .align(Alignment.TopStart)
                         .height(frontCalloutBaseY)
-                        .padding(start = calloutHorizontalPadding, bottom = 7.dp),
+                        .padding(start = calloutHorizontalPadding, bottom = 7.dp)
+                        .width(calloutWidth),
                     contentAlignment = Alignment.BottomCenter,
                 ) {
                     DistanceCallout(
                         label = stringResource(R.string.pdc_front_label).uppercase(locale),
                         closestCm = minFrontCm,
                         maxLevel = maxFrontLevel,
-                        modifier = Modifier.width(calloutWidth),
+                        modifier = Modifier.onSizeChanged { frontCalloutWidthPx = it.width },
                     )
                 }
 
@@ -402,14 +424,15 @@ internal fun ParkingRadarMapPanel(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
                         .height(rearCalloutBaseY)
-                        .padding(end = calloutHorizontalPadding, bottom = 7.dp),
+                        .padding(end = calloutHorizontalPadding, bottom = 7.dp)
+                        .width(calloutWidth),
                     contentAlignment = Alignment.BottomCenter,
                 ) {
                     DistanceCallout(
                         label = stringResource(R.string.pdc_rear_label).uppercase(locale),
                         closestCm = minRearCm,
                         maxLevel = maxRearLevel,
-                        modifier = Modifier.width(calloutWidth),
+                        modifier = Modifier.onSizeChanged { rearCalloutWidthPx = it.width },
                     )
                 }
             }
