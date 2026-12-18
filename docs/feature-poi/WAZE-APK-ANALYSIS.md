@@ -99,6 +99,52 @@ lógica adicional.
   autorizada se resuelve; retirar la importación y administración existente
   requeriría un cambio separado en la app.
 
+## Prueba de Waze junto al tema Mapa (18 de diciembre de 2026)
+
+Se probó el APK anterior en un emulador Android 14 (API 34, 2400×896,
+320 dpi) con una copia experimental de A5 Cockpit basada en `13895b9`.
+El firmware del coche se examinó por separado. La aplicación distribuida
+conserva MapLibre y su botón de navegación habitual.
+
+| Prueba | Resultado |
+|---|---|
+| Superficie virtual de 1884×896 en la zona del mapa | Una `Presentation` propia se dibujó correctamente. |
+| Abrir `com.waze.FreeMapAppActivity` en esa superficie | `isActivityStartAllowedOnDisplay` devolvió `false` y el inicio con `setLaunchDisplayId` produjo `SecurityException`. |
+| Lanzamiento adyacente desde la actividad de inicio predeterminada | La tarea `HOME` no se mantuvo junto a Waze. |
+| Lanzamiento desde una actividad auxiliar redimensionable con tarea propia | Android mantuvo visibles los instrumentos a la izquierda y Waze a la derecha, con 1190 píxeles por ventana y 20 de separación. |
+
+Para repetir la última prueba hay que elegir A5 Cockpit como inicio y abrir
+la actividad auxiliar desde el botón de navegación. Una vez visible, esta
+actividad solicita Waze con `FLAG_ACTIVITY_NEW_TASK`, `FLAG_ACTIVITY_MULTIPLE_TASK`
+y `FLAG_ACTIVITY_LAUNCH_ADJACENT`. En el prototipo se oculta el mapa de
+MapLibre en la ventana estrecha y se conservan los mandos e instrumentos.
+Se comprobó la respuesta táctil del menú de aplicaciones y de la petición
+de ubicación de Waze. La prueba terminó antes de aceptar las condiciones
+de Waze, sin iniciar una ruta.
+
+### Contraste con `../firmware/update14_HdBT`
+
+La extracción analizada corresponde a `GT7H-GL-user-20261119.103722`.
+
+- `CustomerUI.apk` (SHA-256 `7bcee67d…`) declara `android.uid.system` e
+  `INJECT_EVENTS`. Su `DisplayManage` abre la navegación en una pantalla
+  virtual y reenvía los toques. El servicio `VirtualDisplayService` examinado
+  abre la actividad de vídeo del fabricante.
+- En `services.jar`, `ActivityTaskSupervisor.isCallerAllowedToLaunchOnDisplay`
+  restringe el inicio de actividades en pantallas virtuales no confiables.
+  La aplicación normal carece de los privilegios de CustomerUI.
+- `framework-res.apk` habilita multiventana y pantalla dividida. El valor
+  horizontal (`land`) de `config_dockedStackDividerSnapMode` es **2**.
+  En `framework.jar`, `DividerSnapAlgorithm` lo interpreta como `SNAP_ONLY_1_1`.
+  El reparto por tercios observado en una prueba adicional del emulador
+  a 220 dpi no es el previsto para el coche.
+- `SystemUI.apk` protege sus acciones de división de pantalla con
+  `com.android.systemui.permission.SELF`, de nivel firma.
+
+El siguiente paso en el Navifly es comprobar si el sistema acepta la ventana
+adyacente desde una tarea auxiliar y si mantiene ambas ventanas al volver del
+MMI o de la cámara trasera. La prueba de escritorio no verifica esas transiciones.
+
 ## Pistas para repetir la inspección
 
 ```sh
