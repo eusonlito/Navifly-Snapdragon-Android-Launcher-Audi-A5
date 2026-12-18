@@ -414,7 +414,14 @@ para que las instalaciones existentes puedan seguir actualizándose.
 
 ### Emulador y Replay
 
-El script arranca el dispositivo virtual de Android llamado `A5_Local_AI_Probe` o lo reutiliza si ya está abierto.
+El emulador del proyecto es `A5_Navifly_API_34`. Usa Android 14 (API 34) con Google APIs x86_64, pantalla horizontal de 2400×896 a 320 dpi, 8 GB de RAM y zona horaria de Madrid. Para crearlo, ejecuta una vez estos comandos.
+
+```bash
+"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'system-images;android-34;google_apis;x86_64'
+./scripts/setup-navifly-avd.sh
+```
+
+El replay CAN/GPS configura A5 Cockpit como pantalla de inicio y le concede acceso a la ubicación en este AVD. Los demás dispositivos virtuales se conservan intactos.
 
 ```bash
 python3 -m pip install -r requirements-emulator.txt

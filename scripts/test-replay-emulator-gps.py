@@ -174,7 +174,7 @@ class ReplayEmulatorGpsTest(unittest.TestCase):
                 "port.serial=5554\navd.id=Other_Project\ngrpc.port=8554\ngrpc.token=other\n"
             )
             with self.assertRaises(RuntimeError):
-                REPLAY.resolve_grpc_endpoint("emulator-5554", running, avd="A5_Local_AI_Probe")
+                REPLAY.resolve_grpc_endpoint("emulator-5554", running, avd="A5_Navifly_API_34")
 
     def test_endpoint_resolution_ignores_a_runtime_file_removed_mid_scan(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:

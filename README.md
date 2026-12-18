@@ -407,7 +407,14 @@ installed copies can continue to receive updates.
 
 ### Emulator and Replay
 
-The launcher script starts the Android Virtual Device named `A5_Local_AI_Probe` or reuses it if it is already running.
+The project uses the `A5_Navifly_API_34` AVD with Android 14 (API 34), Google APIs x86_64, a 2400×896 landscape display at 320 dpi, 8 GB of RAM and the Madrid time zone. Run these commands once to create it.
+
+```bash
+"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'system-images;android-34;google_apis;x86_64'
+./scripts/setup-navifly-avd.sh
+```
+
+CAN/GPS replay sets A5 Cockpit as the default home app and grants it location access on this AVD. Other virtual devices stay unchanged.
 
 ```bash
 python3 -m pip install -r requirements-emulator.txt

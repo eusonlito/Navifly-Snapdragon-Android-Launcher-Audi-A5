@@ -36,9 +36,9 @@ escena temporal.
 
 La sesión de desarrollo dispone de display local. Para cambios visuales se
 debe lanzar el emulador en modo gráfico con `./scripts/emulator.sh --replay RUTA_JSONL` y mantenerlo
-abierto para que el usuario revise directamente el resultado. El script usa siempre `A5_Local_AI_Probe`. Si ya está abierto,
+abierto para que el usuario revise directamente el resultado. El script usa siempre `A5_Navifly_API_34`. Si ya está abierto,
 reutiliza esa instancia. Para una revisión en el escritorio, inicia ese AVD
-con ventana. La tarea no se
+con ventana. Si aún no existe, instala `system-images;android-34;google_apis;x86_64` con `sdkmanager` y ejecuta `./scripts/setup-navifly-avd.sh` una vez. La tarea no se
 considera cerrada y no se genera el APK de producción hasta recibir su
 validación visual explícita.
 
@@ -60,20 +60,16 @@ Después:
   --output screenshots/mi-captura-2400x896.png
 ```
 
-El script usa únicamente el emulador del proyecto, `A5_Local_AI_Probe`. Si no
+El script usa únicamente el emulador del proyecto, `A5_Navifly_API_34`. Si no
 está en marcha lo arranca en modo headless, espera la carga del mapa, realiza la
 captura, comprueba sus dimensiones y detiene únicamente el emulador que él
 mismo haya iniciado. Cada orden `adb` va dirigida a ese emulador por su número
 de serie: ningún otro emulador ni dispositivo conectado al equipo recibe
 órdenes, aunque sea el único en línea.
 
-El emulador headless dibuja por software (`-gpu swiftshader_indirect`) y se
-arranca con `-feature -GLAsyncSwap`. Con esa función activa, el kernel del
-invitado (imagen Android 16, módulo `goldfish_sync`) sufre un kernel panic y
-se reinicia tras cerrar y abrir la app unas diez veces, lo que dejaba el
-dispositivo `offline` en mitad de una tanda de capturas. Sin ella aguanta 80
-reinicios seguidos y las capturas no cambian. Con la GPU del equipo, la que
-usa `scripts/emulator.sh`, el fallo no aparece.
+Las capturas y el replay usan la GPU del equipo (`-gpu host`). MapLibre
+necesita Vulkan para pintar el mapa. El script comprueba que A5 Cockpit
+esté en primer plano antes de guardar la captura.
 
 Por defecto también desactiva el modo avión, habilita Wi-Fi y espera a que
 Android confirme una red `VALIDATED`. Si no la consigue, falla en lugar de

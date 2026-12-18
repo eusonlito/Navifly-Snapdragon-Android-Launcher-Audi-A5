@@ -4,7 +4,6 @@
 from __future__ import annotations
 
 import argparse
-import os
 from pathlib import Path, PurePosixPath
 import shlex
 import subprocess
@@ -67,7 +66,11 @@ def synchronize(
         return False
     if not remove_remote_files(adb_path, target, destination, removed):
         return False
-    pushed = adb(adb_path, target, "push", "--sync", f"{source}{os.sep}.", f"{destination}/")
+    # Android 14 rejects the /./ in remote paths produced by "adb push dir/.".
+    entries = [str(path) for path in source.iterdir()]
+    if not entries:
+        return True
+    pushed = adb(adb_path, target, "push", "--sync", *entries, f"{destination}/")
     if pushed.returncode != 0:
         print(f"[FILES] Error de sincronización: {pushed.stdout.strip()}", flush=True)
         return False
@@ -97,6 +100,8 @@ def main() -> int:
 
     target = ["-t", args.transport_id] if args.transport_id else ["-s", args.serial]
     previous = snapshot(source)
+    if not synchronize(args.adb, target, source, args.destination, set()):
+        return 1
     try:
         while True:
             time.sleep(args.interval)

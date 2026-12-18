@@ -15,9 +15,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 cd "$PROJECT_DIR"
 
-PROJECT_AVD="A5_Local_AI_Probe"
-DISPLAY_SIZE="2400x896"
-DISPLAY_DENSITY="320"
+source "$SCRIPT_DIR/navifly-avd.sh" || exit 1
 REPLAY_LOG=""
 FILES_DIR=""
 EMULATOR_FILES_DIR="/sdcard/Download/A5-Cockpit"
@@ -188,18 +186,12 @@ find_project_emulator() {
 target=$(find_project_emulator)
 if [[ -z $target ]]; then
     echo "[BOOT] Iniciando $PROJECT_AVD..."
-    gpu_mode=${A5_EMULATOR_GPU:-host}
-    gpu_flags=()
-    # El renderizado por software provoca un kernel panic del invitado
-    # (goldfish_sync) si GLAsyncSwap sigue activo; con la GPU del equipo no ocurre.
-    [[ $gpu_mode == swiftshader* ]] && gpu_flags=(-feature -GLAsyncSwap)
-    "$EMULATOR" -avd "$PROJECT_AVD" -gpu "$gpu_mode" ${gpu_flags[@]+"${gpu_flags[@]}"} \
-        -skin "$DISPLAY_SIZE" -dpi-device "$DISPLAY_DENSITY" -allow-host-audio -no-snapstorage &
+    "$EMULATOR" -avd "$PROJECT_AVD" "${NAVIFLY_ARGS[@]}" -allow-host-audio -no-snapshot &
     emulator_pid=$!
     deadline=$((SECONDS + 180))
     until target=$(find_project_emulator); do
         if [[ -n $emulator_pid ]] && ! kill -0 "$emulator_pid" 2>/dev/null; then
-            wait "$emulator_pid" || { echo "No se pudo iniciar $PROJECT_AVD." >&2; exit 1; }
+            wait "$emulator_pid" || { echo "No se pudo iniciar $PROJECT_AVD. Comprueba ./scripts/setup-navifly-avd.sh." >&2; exit 1; }
             emulator_pid=""
         fi
         if (( SECONDS >= deadline )); then
@@ -225,8 +217,7 @@ done
 # El skin configura el framebuffer. Estos overrides garantizan también que Android
 # use exactamente la superficie y densidad lógica del dispositivo físico.
 echo -e "${BLUE}[DISPLAY]${NC} Aplicando ${BOLD}$DISPLAY_SIZE @ $DISPLAY_DENSITY dpi${NC}..."
-"${target_adb[@]}" shell wm size "$DISPLAY_SIZE"
-"${target_adb[@]}" shell wm density "$DISPLAY_DENSITY"
+configure_navifly_display "${target_adb[@]}" || exit 1
 echo -e "  $("${target_adb[@]}" shell wm size | tr -d '\r')"
 echo -e "  $("${target_adb[@]}" shell wm density | tr -d '\r')"
 
@@ -235,14 +226,6 @@ echo -e "  $("${target_adb[@]}" shell wm density | tr -d '\r')"
 # Downloads, que sí es visible desde el selector nativo del emulador.
 if [ -n "$FILES_DIR" ]; then
     echo -e "${BLUE}[FILES]${NC} Sincronizando ${BOLD}$FILES_DIR${NC}..."
-    "${target_adb[@]}" shell mkdir -p "$EMULATOR_FILES_DIR"
-    if "${target_adb[@]}" push "$FILES_DIR/." "$EMULATOR_FILES_DIR/"; then
-        echo -e "${GREEN}[FILES]${NC} Disponibles en ${BOLD}Downloads/A5-Cockpit${NC}."
-    else
-        echo -e "${RED}${BOLD}[ERROR]${NC} No se pudieron copiar los ficheros al emulador."
-        exit 1
-    fi
-
     python3 -u "$SCRIPT_DIR/watch-emulator-files.py" \
         --adb "$ADB_PATH" \
         --transport-id "$TARGET_TRANSPORT" \
@@ -282,7 +265,7 @@ fi
 # 8. Arrancar la actividad principal automáticamente en el emulador
 echo ""
 echo -e "${GREEN}${BOLD}[START]${NC} Lanzando la interfaz de S-Line en el emulador..."
-"${target_adb[@]}" shell am start -n "com.lito.a5launcher/com.lito.a5launcher.MainActivity"
+start_navifly_home "${target_adb[@]}" || exit 1
 
 # El servicio reproduce el CAN empaquetado. LocationManager recibe en paralelo
 # el GPS del mismo fichero, con la misma cronología y pausa de bucle.
@@ -307,7 +290,7 @@ echo -e "${GREEN}[GPS]${NC} Reproduciendo en bucle las coordenadas de ${BOLD}$(b
 
 echo ""
 echo -e "${GREEN}${BOLD}[ÉXITO]${NC} ¡Despliegue finalizado de forma completamente automatizada!"
-echo -e "Puedes presionar el botón Home en el emulador y seleccionar ${BOLD}com.lito.a5launcher${NC} como predeterminado."
+echo "A5 Cockpit es la pantalla de inicio de $PROJECT_AVD."
 echo ""
 
 # 9. Mostrar logs en tiempo real para telemetría

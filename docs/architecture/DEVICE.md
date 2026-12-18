@@ -1,5 +1,16 @@
 # Dispositivo Navifly de referencia
 
+## Emulador de desarrollo
+
+El AVD `A5_Navifly_API_34` usa Android 14 (API 34) con Google APIs x86_64,
+pantalla horizontal de 2400 × 896 a 320 dpi, 8 GB de RAM y hora de Madrid.
+El emulador local admite seis núcleos virtuales. El firmware del Navifly,
+su SystemUI y la MCU dependen del hardware del coche.
+
+Sigue la [configuración inicial](../../README.es.md#emulador-y-replay).
+Tanto las capturas como el replay CAN/GPS utilizan A5 Cockpit como
+pantalla de inicio predeterminada en este AVD.
+
 ## Sistema
 
 ```text

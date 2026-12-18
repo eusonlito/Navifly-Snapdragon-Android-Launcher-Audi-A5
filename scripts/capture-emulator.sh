@@ -2,8 +2,6 @@
 set -euo pipefail
 
 ROOT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
-PACKAGE="com.lito.a5launcher"
-ACTIVITY="$PACKAGE/.MainActivity"
 ASSET_NAME="telemetry-replay.jsonl"
 APK="$ROOT_DIR/app/build/outputs/apk/debug/app-debug.apk"
 OUTPUT="$ROOT_DIR/screenshots/a5-capture-$(date +%Y%m%d-%H%M%S)-2400x896.png"
@@ -19,13 +17,13 @@ KEEP_EMULATOR=false
 OFFLINE=false
 # The only emulator this project may use. No other emulator or device is ever
 # selected, started or sent a command.
-PROJECT_AVD="A5_Local_AI_Probe"
+source "$ROOT_DIR/scripts/navifly-avd.sh"
 AVD="$PROJECT_AVD"
 THEME="CLASSIC"
 COLOR_MODE="LIGHT"
 
 usage() {
-    cat <<'EOF'
+    cat <<EOF
 Uso: scripts/capture-emulator.sh [opciones]
 
 Genera una captura promocional sin modificar la aplicación ni su replay real.
@@ -42,7 +40,7 @@ Opciones:
   --odometer ENTERO   Odómetro en km (220024)
   --outside DECIMAS   Temperatura exterior en décimas °C (245 = 24,5 °C)
   --settle SEGUNDOS   Espera antes de capturar (12)
-  --avd NOMBRE        Sólo admite el AVD del proyecto, A5_Local_AI_Probe
+  --avd NOMBRE        Sólo admite el AVD del proyecto, $PROJECT_AVD
   --theme NOMBRE      Tema de la home: CLASSIC, HORIZON, FACETS, TELEMETRY, MAP, SPORT_RS, SUBMARINE, MOON, GALAXY, ADVENTURE o BLUE_LIGHT (CLASSIC)
   --color-mode MODO   Modo de color del mapa: LIGHT, DARK o AUTOMATIC (LIGHT)
   --offline           Captura explícita sin red para validar caché y avisos
@@ -187,11 +185,8 @@ PY
 
 SERIAL=$(emulator_serial) || SERIAL=""
 if [[ -z $SERIAL ]]; then
-    # Con renderizado por software, las barreras de sincronización de
-    # GLAsyncSwap provocan un kernel panic del invitado en goldfish_sync al
-    # reiniciar la app unas pocas veces; sin ellas las capturas son idénticas.
-    "$EMULATOR" -avd "$AVD" -skin 2400x896 -no-snapshot -no-window \
-        -gpu swiftshader_indirect -feature -GLAsyncSwap -no-audio >"$TEMP_DIR/emulator.log" 2>&1 &
+    "$EMULATOR" -avd "$AVD" "${NAVIFLY_ARGS[@]}" -no-snapshot -no-window \
+        -no-audio >"$TEMP_DIR/emulator.log" 2>&1 &
     EMULATOR_PID=$!
     STARTED_EMULATOR=true
     deadline=$((SECONDS + 300))
@@ -214,8 +209,7 @@ fi
     echo "No hay ningún emulador $PROJECT_AVD al que dirigir los comandos" >&2
     exit 1
 }
-"$ADB" -s "$SERIAL" shell wm size 2400x896 >/dev/null
-"$ADB" -s "$SERIAL" shell wm density 320 >/dev/null
+configure_navifly_display "$ADB" -s "$SERIAL"
 
 if [[ $OFFLINE == true ]]; then
     "$ADB" -s "$SERIAL" shell settings put global airplane_mode_on 1
@@ -226,7 +220,7 @@ else
     network_ready=false
     for _ in {1..30}; do
         if "$ADB" -s "$SERIAL" shell dumpsys connectivity |
-            grep -q 'Transports: WIFI Capabilities:.*VALIDATED'; then
+            grep 'Transports: WIFI Capabilities:.*VALIDATED' >/dev/null; then
             network_ready=true
             break
         fi
@@ -239,8 +233,6 @@ else
 fi
 
 "$ADB" -s "$SERIAL" install -r "$TEMP_DIR/capture.apk" >/dev/null
-"$ADB" -s "$SERIAL" shell pm grant "$PACKAGE" android.permission.ACCESS_FINE_LOCATION
-"$ADB" -s "$SERIAL" shell pm grant "$PACKAGE" android.permission.ACCESS_COARSE_LOCATION
 "$ADB" -s "$SERIAL" shell am force-stop "$PACKAGE"
 
 PREFERENCES="<?xml version=\"1.0\" encoding=\"utf-8\" standalone=\"yes\" ?><map><string name=\"map_color_mode\">$COLOR_MODE</string><string name=\"map_tile_style\">POSITRON</string><string name=\"home_theme\">$THEME</string><boolean name=\"map_debug\" value=\"false\" /></map>"
@@ -250,11 +242,15 @@ printf '%s' "$PREFERENCES" | "$ADB" -s "$SERIAL" shell \
     "run-as $PACKAGE rm -f shared_prefs/current_boot_trip.xml"
 
 "$ADB" -s "$SERIAL" emu geo fix "$LONGITUDE" "$LATITUDE" >/dev/null
-"$ADB" -s "$SERIAL" shell am start -n "$ACTIVITY" >/dev/null
+start_navifly_home "$ADB" -s "$SERIAL" >/dev/null
 sleep 1
 "$ADB" -s "$SERIAL" emu geo fix "$LONGITUDE" "$LATITUDE" >/dev/null
 sleep "$SETTLE_SECONDS"
 
+if ! "$ADB" -s "$SERIAL" shell dumpsys activity activities | grep -F 'topResumedActivity=' | grep -F "$PACKAGE/.MainActivity" >/dev/null; then
+    echo "A5 Cockpit no está en primer plano. Se cancela la captura." >&2
+    exit 1
+fi
 mkdir -p "$(dirname "$OUTPUT")"
 "$ADB" -s "$SERIAL" exec-out screencap -p > "$OUTPUT"
 dimensions=$(file "$OUTPUT")
