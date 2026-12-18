@@ -29,6 +29,7 @@ agrupan por dominio y describen lo que contiene la última versión.
 | [Índice](feature-map/README.md) | Documentación completa de la feature | Vigente |
 | [Especificación](feature-map/MAP.md) | Comportamiento y criterios de aceptación | Vigente |
 | [Implementación](feature-map/MAPS.md) | Implementación vigente, diagnóstico y validación | Vigente |
+| [Waze en el Navifly](feature-map/WAZE.md) | Emulador Android 14, pruebas de integración y límites del firmware | En investigación |
 
 La implementación activa es MapLibre Native 13.8.0 con OpenFreeMap.
 

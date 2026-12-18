@@ -141,9 +141,10 @@ La extracción analizada corresponde a `GT7H-GL-user-20261119.103722`.
 - `SystemUI.apk` protege sus acciones de división de pantalla con
   `com.android.systemui.permission.SELF`, de nivel firma.
 
-El siguiente paso en el Navifly es comprobar si el sistema acepta la ventana
-adyacente desde una tarea auxiliar y si mantiene ambas ventanas al volver del
-MMI o de la cámara trasera. La prueba de escritorio no verifica esas transiciones.
+El reparto por mitades queda descartado para el tema Mapa. La
+[guía de integración de Waze](../feature-map/WAZE.md) recoge el emulador
+actual, las vías pendientes y las comprobaciones en el Navifly al volver
+del MMI o de la cámara trasera.
 
 ## Pistas para repetir la inspección
 

@@ -10,6 +10,8 @@ su SystemUI y la MCU dependen del hardware del coche.
 Sigue la [configuración inicial](../../README.es.md#emulador-y-replay).
 Tanto las capturas como el replay CAN/GPS utilizan A5 Cockpit como
 pantalla de inicio predeterminada en este AVD.
+La [guía de Waze](../feature-map/WAZE.md) detalla cómo comprobar el AVD,
+la aplicación de inicio y la configuración de pantalla dividida.
 
 ## Sistema
 
