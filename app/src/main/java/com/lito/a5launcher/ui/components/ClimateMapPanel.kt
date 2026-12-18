@@ -105,6 +105,7 @@ internal fun ClimateMapOverlayHost(
     climateState: State<VehicleClimateState>,
     contentPadding: PaddingValues,
     modifier: Modifier = Modifier,
+    onVisibleChanged: (Boolean) -> Unit = {},
 ) {
     val climate = climateState.value
     var visible by remember { mutableStateOf(false) }
@@ -120,8 +121,13 @@ internal fun ClimateMapOverlayHost(
         visible = false
     }
 
+    val effectiveVisible = visible && climate.available
+    LaunchedEffect(effectiveVisible) {
+        onVisibleChanged(effectiveVisible)
+    }
+
     AnimatedVisibility(
-        visible = visible && climate.available,
+        visible = effectiveVisible,
         enter = fadeIn(tween(160)),
         exit = fadeOut(tween(220)),
         modifier = modifier,

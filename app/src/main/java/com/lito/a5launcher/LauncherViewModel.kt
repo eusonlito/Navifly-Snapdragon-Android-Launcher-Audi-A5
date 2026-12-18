@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.ServiceConnection
 import android.content.pm.PackageManager
+import android.graphics.Rect
 import android.os.IBinder
 import android.os.SystemClock
 import android.provider.Settings
@@ -104,6 +105,23 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     private val _navigationLaunchLocked = MutableStateFlow(false)
     val navigationLaunchLocked: StateFlow<Boolean> = _navigationLaunchLocked.asStateFlow()
+
+    private val _externalHomeSequence = MutableStateFlow(0L)
+    val externalHomeSequence: StateFlow<Long> = _externalHomeSequence.asStateFlow()
+
+    fun onExternalHomeIntent() {
+        _externalHomeSequence.value += 1L
+    }
+
+    fun isFreeformNavigationSupported(): Boolean = FreeformNavigation.isSupported(context)
+
+    fun hideFreeformNavigation() {
+        try {
+            context.startActivity(FreeformNavigation.createHideFreeformIntent())
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to hide freeform navigation: ${e.message}")
+        }
+    }
     private var navigationLaunchJob: Job? = null
     private val navigationLaunchGate = NavigationLaunchGate()
 
@@ -293,10 +311,19 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    fun launchWaze() {
+    fun launchWaze(
+        freeformBounds: Rect? = null,
+        bypassCooldown: Boolean = false,
+    ) {
         val startedAt = SystemClock.elapsedRealtime()
-        if (navigationLaunchJob?.isActive == true || !navigationLaunchGate.tryAcquire(startedAt)) return
-        _navigationLaunchLocked.value = true
+        if (!bypassCooldown && (navigationLaunchJob?.isActive == true || !navigationLaunchGate.tryAcquire(startedAt))) {
+            return
+        }
+        val useFreeform = FreeformNavigation.isValidBounds(freeformBounds) &&
+            FreeformNavigation.isSupported(context)
+        if (!bypassCooldown) {
+            _navigationLaunchLocked.value = true
+        }
         navigationLaunchJob = viewModelScope.launch {
             try {
                 val configured = kotlinx.coroutines.withContext(Dispatchers.IO) {
@@ -311,16 +338,25 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 }
                 if (intent != null) {
                     intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    context.startActivity(intent)
+                    if (useFreeform && freeformBounds != null) {
+                        context.startActivity(
+                            intent,
+                            FreeformNavigation.createLaunchOptionsBundle(freeformBounds),
+                        )
+                    } else {
+                        context.startActivity(intent)
+                    }
                 } else {
                     Log.e(TAG, "Configured navigation app is unavailable: $navPackage")
                 }
             } catch (e: Exception) {
                 Log.e(TAG, "Failed to launch configured navigation: ${e.message}")
             } finally {
-                val remaining = navigationLaunchGate.remainingMs(SystemClock.elapsedRealtime())
-                if (remaining > 0L) delay(remaining)
-                _navigationLaunchLocked.value = false
+                if (!bypassCooldown) {
+                    val remaining = navigationLaunchGate.remainingMs(SystemClock.elapsedRealtime())
+                    if (remaining > 0L) delay(remaining)
+                    _navigationLaunchLocked.value = false
+                }
             }
         }
     }

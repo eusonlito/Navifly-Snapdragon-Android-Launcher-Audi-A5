@@ -204,6 +204,9 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         logLifecycle("NEW_INTENT | task=$taskId | intent=${intent.lifecycleDescription()}")
+        if (FreeformNavigation.isExternalHomeIntent(intent)) {
+            viewModel.onExternalHomeIntent()
+        }
         showDashboardWhenUnlocked()
     }
 

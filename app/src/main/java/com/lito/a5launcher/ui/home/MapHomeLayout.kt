@@ -1,5 +1,6 @@
 package com.lito.a5launcher.ui.home
 
+import android.graphics.Rect as AndroidRect
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -11,12 +12,14 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -31,6 +34,8 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
@@ -86,6 +91,8 @@ private val RowPlate = RoundedCornerShape(6.dp)
 private val GearShape = RoundedCornerShape(6.dp)
 private val MapViewport = MapViewportSpec()
 
+private val EmbeddedStatusBarMinTopPadding = 32.dp
+
 /**
  * Map-first layout: the command rail on the left, every value in one column on
  * the right and the map filling all the space between them, from the top edge
@@ -97,8 +104,17 @@ internal fun MapHomeLayout(
     actions: HomeActions,
     slots: HomeSlots,
     modifier: Modifier = Modifier,
+    embeddedNavigationVisible: Boolean = false,
+    onMapSlotBoundsChanged: (AndroidRect) -> Unit = {},
 ) {
     val tokens = LocalHomeTokens.current
+    val density = LocalDensity.current
+    val statusBarTop = with(density) { WindowInsets.statusBars.getTop(density).toDp() }
+    val rightColumnTopPadding = if (embeddedNavigationVisible) {
+        maxOf(EmbeddedStatusBarMinTopPadding, statusBarTop + 4.dp)
+    } else {
+        SectionGap
+    }
     BoxWithConstraints(modifier.fillMaxSize().background(tokens.background)) {
         val h = maxHeight
         val w = maxWidth
@@ -113,13 +129,35 @@ internal fun MapHomeLayout(
                     .startupContentAlpha(state)
                     .zIndex(3f),
             )
-            Box(Modifier.weight(1f).fillMaxHeight()) {
+            Box(
+                Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .onGloballyPositioned { coords ->
+                        val pos = coords.positionInWindow()
+                        val left = pos.x.roundToInt()
+                        val top = pos.y.roundToInt()
+                        val right = left + coords.size.width
+                        val bottom = top + coords.size.height
+                        if (right > left && bottom > top) {
+                            onMapSlotBoundsChanged(AndroidRect(left, top, right, bottom))
+                        }
+                    },
+            ) {
                 slots.map(Modifier.fillMaxSize(), MapViewport)
+                if (embeddedNavigationVisible) {
+                    Box(Modifier.fillMaxSize().background(tokens.background))
+                }
                 StartupMapCover(state)
                 // Statistics replace only the map.
                 slots.mapOverlay(this, PaddingValues())
             }
-            Column(Modifier.width(w * COLUMN_WIDTH).fillMaxHeight().padding(vertical = SectionGap)) {
+            Column(
+                Modifier
+                    .width(w * COLUMN_WIDTH)
+                    .fillMaxHeight()
+                    .padding(top = rightColumnTopPadding, bottom = SectionGap),
+            ) {
                 MapHeader(
                     state,
                     h,

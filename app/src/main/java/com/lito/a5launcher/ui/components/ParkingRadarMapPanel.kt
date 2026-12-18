@@ -82,6 +82,7 @@ internal fun ParkingRadarMapOverlayHost(
     parkingRadarState: State<ParkingRadarState>,
     contentPadding: PaddingValues,
     modifier: Modifier = Modifier,
+    onVisibleChanged: (Boolean) -> Unit = {},
 ) {
     val radar = parkingRadarState.value
     var dismissed by remember { mutableStateOf(false) }
@@ -90,8 +91,13 @@ internal fun ParkingRadarMapOverlayHost(
         if (!radar.shouldDisplay) dismissed = false
     }
 
+    val effectiveVisible = radar.shouldDisplay && !dismissed
+    LaunchedEffect(effectiveVisible) {
+        onVisibleChanged(effectiveVisible)
+    }
+
     AnimatedVisibility(
-        visible = radar.shouldDisplay && !dismissed,
+        visible = effectiveVisible,
         enter = fadeIn(tween(150)),
         exit = fadeOut(tween(200)),
         modifier = modifier,

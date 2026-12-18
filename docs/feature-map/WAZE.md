@@ -1,9 +1,13 @@
 # Waze en el tema Mapa del Navifly
 
-**Estado a 18 de diciembre de 2026 · En investigación.** A5 Cockpit muestra
-MapLibre y abre el navegador configurado como aplicación externa. Waze está
-instalado en el emulador. Sigue pendiente conseguir que su interfaz completa
-funcione dentro del espacio del mapa con los permisos disponibles en el coche.
+**Estado a 18 de diciembre de 2026 · Integración bajo demanda en Freeform implementada.**
+A5 Cockpit mantiene MapLibre por defecto y, en el tema **Mapa** (`HomeTheme.MAP`),
+cuando el equipo tiene habilitado `enable_freeform_support = 1`, pulsar el icono
+de navegación abre Waze directamente en el hueco central (`1884 × 896` px) mediante
+`ActivityOptions.setLaunchBounds` + `android.activity.windowingMode = 5`, manteniendo
+los mandos de la izquierda y los instrumentos de la derecha visibles y vivos.
+Volver a pulsar el icono de navegación (o el botón Inicio del sistema) oculta Waze
+y devuelve MapLibre sin cerrar la ruta activa.
 
 ## Resultado que buscamos
 
@@ -128,29 +132,31 @@ SystemUI y la MCU no se ejecutan en el AVD.
 | [Activity embedding de Android](https://developer.android.com/develop/ui/views/layout/activity-embedding) | Waze permite redimensionar su actividad. En el manifiesto inspeccionado no encontramos autorización para que A5 la aloje mediante `allowUntrustedActivityEmbedding` o `knownActivityEmbeddingCerts`. |
 | [Waze Live Map](https://developers.google.com/waze/iframe/) | El mapa web permite consultar tráfico y buscar lugares. El objetivo requiere la interfaz de conducción de Waze. |
 | [Navigation Connect](https://developers.google.com/maps/documentation/navigation/connect/overview) y [enlaces de Waze](https://developers.google.com/waze/deeplinks) | Usan la aplicación externa. No proporcionan una vista de navegación para colocar en `slots.map`. |
+| Ventana libre (*Freeform*) en el hueco central | **Adoptada bajo demanda en `HomeTheme.MAP`.** En `services.jar` del firmware (`SafeActivityOptions`), `launchBounds` y `windowingMode = 5` no exigen permisos privilegiados. Con `settings put global enable_freeform_support 1` (ajuste único persistente por ADB), A5 lanza Waze en `Rect(120, 0, 2004, 896)` sin barra de título en el Navifly, lo suspende mediante intent `HOME` interno cuando se abren Aplicaciones, Ajustes, Estadísticas, Asistente, Clima o Sensores PDC, y lo restaura al cerrarlos. |
 
 El [informe de pruebas y firmware](../feature-poi/WAZE-APK-ANALYSIS.md#prueba-de-waze-junto-al-tema-mapa-18-de-diciembre-de-2026)
 recoge los ensayos con una copia experimental anterior al AVD actual.
 El prototipo de actividad auxiliar no forma parte del launcher actual.
 El mismo informe trata por separado la obtención de datos para POI.
 
-## Próxima prueba y criterios de decisión
+## Configuración en el coche y validación
 
-1. **Emulador.** Probar si una pantalla virtual de 1884 × 896 gestionada
-   desde ADB admite Waze. Registrar quién crea la pantalla, sus permisos,
-   el identificador de pantalla, el resultado del lanzamiento y cómo llegan
-   los toques. Separar lo que funciona desde la consola de lo que puede
-   ejecutar A5 por sí mismo.
-2. **Firmware.** Revisar si el fabricante ofrece una interfaz accesible a
-   aplicaciones normales. En `CustomerUI.apk`, `DisplayManage` abre la
-   navegación y reenvía toques con privilegios de sistema. El
-   `VirtualDisplayService` examinado abre vídeo del fabricante. Sigue sin
-   demostrarse una vía para alojar Waze desde A5 tras reiniciar sin ADB.
-3. **Validación.** Comprobar los cuatro bordes, teclado, gestos, inicio y fin
-   de ruta, respuesta de los mandos, actualización de instrumentos y vuelta
-   a Inicio. En el Navifly estacionado, verificar también la recuperación
-   tras el MMI y la cámara trasera. Registrar las diferencias respecto al AVD.
+### Activación única por ADB en el Navifly
 
-Si se necesitan privilegios que A5 no tiene, conservar MapLibre y la apertura
-externa del navegador. La prueba de escritorio por sí sola no acredita una
-integración instalable en el coche.
+```bash
+adb shell settings put global enable_freeform_support 1
+adb shell settings put global force_resizable_activities 1
+```
+
+### Comportamiento implementado (`FreeformNavigation`)
+
+- **Tema Mapa (`HomeTheme.MAP`) + `enable_freeform_support = 1`:**
+  - Primer toque en el icono de navegación: abre el navegador configurado (Waze por defecto) en modo Freeform con los bounds exactos del hueco central (`120..2004 × 0..896` en `2400 × 896`), ajusta el margen superior de la columna derecha para no solaparse con la barra de estado del Navifly y coloca fondo negro detrás de la barra superior.
+  - Segundo toque en el icono de navegación (o botón Inicio del sistema): oculta Waze y vuelve a mostrar MapLibre.
+  - Al abrir **Aplicaciones, Ajustes, Estadísticas, Asistente, Climatización o Sensores de aparcamiento (PDC)**: A5 suspende temporalmente Waze en segundo plano (sin matar la ruta) mediante un intent `HOME` interno y lo vuelve a mostrar automáticamente en el mismo hueco al cerrar el panel.
+- **Resto de temas o equipos sin `enable_freeform_support = 1`:** conserva el lanzamiento externo a pantalla completa habitual.
+
+### Pendiente de validar en carretera en el Navifly
+
+- Recuperación de foco y posición tras volver del MMI original y tras la cámara trasera / sensores PDC.
+- Comportamiento del teclado en pantalla de Waze y tacto cerca del borde izquierdo del hueco (`x = 120`) tras un reinicio completo con Freeform habilitado.
