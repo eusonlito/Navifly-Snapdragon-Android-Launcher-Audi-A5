@@ -119,7 +119,10 @@ En la grabación del A5, los mismos aros ocupaban unos 324 píxeles de ancho
 durante la fase estática y 216 al empezar Android. Para compensar esa relación
 de 1,5×, el generador reduce `frame-00000.png` a 1600 píxeles de ancho, conserva
 su proporción y lo centra sobre el fondo de 2400×896. El PNG de vista previa
-refleja el bitmap importado. La animación conserva su escala original.
+refleja el bitmap importado. En `boot/default` los aros de la animación se
+ampliaron de 686 a 1029 píxeles de ancho para mantener el tamaño grande del
+logo fijo en pantalla. El bitmap original conserva los 686 píxeles de ancho
+de los aros y los animales mantienen su escala.
 
 ## Verificación automática
 
