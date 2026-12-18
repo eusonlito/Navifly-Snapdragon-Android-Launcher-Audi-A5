@@ -206,6 +206,7 @@ data class ParkingRadarState(
          * `CameraUtilXYQ.radarData(255)` returns `(255 * 160) / 253 = 161` when no
          * obstacle is detected; valid readings span `1..159` (closer = smaller).
          */
+        const val MAX_RANGE_CM = 160
         const val CLEAR_VALUE = 161
         const val CLEAR_THRESHOLD = 158
         const val MAX_PROXIMITY_LEVEL = 6

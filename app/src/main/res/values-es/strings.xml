@@ -392,7 +392,7 @@
     <string name="functional_logs_context_steering_steps">Pasos de Volante</string>
     <string name="pdc_front_label">Delantero</string>
     <string name="pdc_rear_label">Trasero</string>
-    <string name="pdc_clear">Libre</string>
+    <string name="pdc_clear">+%1$d cm</string>
     <string name="pdc_distance_cm">%1$d cm</string>
     <string name="pdc_close_description">Cerrar panel de sensores de aparcamiento</string>
     <string name="climate_badge_ac">A/C</string>

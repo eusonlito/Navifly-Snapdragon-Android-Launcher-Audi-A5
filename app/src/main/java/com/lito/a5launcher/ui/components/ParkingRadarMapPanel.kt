@@ -427,7 +427,7 @@ private fun DistanceCallout(
     val tokens = LocalHomeTokens.current
     val accent = if (maxLevel > 0) pdcRingColor(maxLevel) else Color.White.copy(alpha = .52f)
     val valueText = closestCm?.let { stringResource(R.string.pdc_distance_cm, it) }
-        ?: stringResource(R.string.pdc_clear)
+        ?: stringResource(R.string.pdc_clear, ParkingRadarState.MAX_RANGE_CM)
 
     Column(
         modifier = modifier,
@@ -447,11 +447,13 @@ private fun DistanceCallout(
         Text(
             text = valueText,
             color = if (maxLevel > 0) accent else Color.White.copy(alpha = .62f),
-            fontSize = if (closestCm != null) 34.sp else 20.sp,
-            lineHeight = if (closestCm != null) 34.sp else 20.sp,
+            fontSize = if (closestCm != null) 34.sp else 28.sp,
+            lineHeight = if (closestCm != null) 34.sp else 28.sp,
             fontWeight = FontWeight.Bold,
             fontFamily = tokens.numberFamily,
             style = TightTextStyle,
+            maxLines = 1,
+            softWrap = false,
         )
     }
 }

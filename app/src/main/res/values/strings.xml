@@ -389,7 +389,7 @@
     <string name="functional_logs_context_steering_steps">Steering Steps</string>
     <string name="pdc_front_label">Front</string>
     <string name="pdc_rear_label">Rear</string>
-    <string name="pdc_clear">Clear</string>
+    <string name="pdc_clear">+%1$d cm</string>
     <string name="pdc_distance_cm">%1$d cm</string>
     <string name="pdc_close_description">Close parking sensors panel</string>
     <string name="climate_badge_ac">A/C</string>
