@@ -141,6 +141,9 @@
     <string name="map_color">Map Color</string>
     <string name="map_style">Map Style</string>
     <string name="map_cache_maximum">Maximum Cache</string>
+    <string name="floating_hud_title">Navigation HUD Overlay</string>
+    <string name="floating_hud_grant_permission">Grant Overlay Permission</string>
+    <string name="floating_hud_return_home">Return to A5 Cockpit</string>
     <string name="map_automatic">Automatic</string>
     <string name="map_light">Light</string>
     <string name="map_dark">Dark</string>

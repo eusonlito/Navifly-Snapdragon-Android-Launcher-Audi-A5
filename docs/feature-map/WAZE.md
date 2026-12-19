@@ -1,13 +1,12 @@
 # Waze en el tema Mapa del Navifly
 
-**Estado a 18 de diciembre de 2026 · Integración bajo demanda en Freeform implementada.**
-A5 Cockpit mantiene MapLibre por defecto y, en el tema **Mapa** (`HomeTheme.MAP`),
-cuando el equipo tiene habilitado `enable_freeform_support = 1`, pulsar el icono
-de navegación abre Waze directamente en el hueco central (`1884 × 896` px) mediante
-`ActivityOptions.setLaunchBounds` + `android.activity.windowingMode = 5`, manteniendo
-los mandos de la izquierda y los instrumentos de la derecha visibles y vivos.
-Volver a pulsar el icono de navegación (o el botón Inicio del sistema) oculta Waze
-y devuelve MapLibre sin cerrar la ruta activa.
+**Estado a 19 de diciembre de 2026 · Waze a pantalla completa + HUD flotante de A5 (`SYSTEM_ALERT_WINDOW`).**
+A5 Cockpit mantiene MapLibre en todos los temas y abre Waze a pantalla completa
+(`2400 × 896`) para preservar al 100 % su motor OpenGL, tacto, zoom y teclado.
+Cuando A5 pasa a segundo plano y tiene el permiso estándar *Mostrar sobre otras apps*,
+`FloatingCockpitOverlayController` superpone una pastilla arrastrable con velocidad,
+marcha, barra de RPM y botón de vuelta a A5, además de mostrar los paneles de
+Climatización y Sensores de aparcamiento (PDC) encima del navegador al activarse.
 
 ## Resultado que buscamos
 
@@ -132,7 +131,8 @@ SystemUI y la MCU no se ejecutan en el AVD.
 | [Activity embedding de Android](https://developer.android.com/develop/ui/views/layout/activity-embedding) | Waze permite redimensionar su actividad. En el manifiesto inspeccionado no encontramos autorización para que A5 la aloje mediante `allowUntrustedActivityEmbedding` o `knownActivityEmbeddingCerts`. |
 | [Waze Live Map](https://developers.google.com/waze/iframe/) | El mapa web permite consultar tráfico y buscar lugares. El objetivo requiere la interfaz de conducción de Waze. |
 | [Navigation Connect](https://developers.google.com/maps/documentation/navigation/connect/overview) y [enlaces de Waze](https://developers.google.com/waze/deeplinks) | Usan la aplicación externa. No proporcionan una vista de navegación para colocar en `slots.map`. |
-| Ventana libre (*Freeform*) en el hueco central | **Adoptada bajo demanda en `HomeTheme.MAP`.** En `services.jar` del firmware (`SafeActivityOptions`), `launchBounds` y `windowingMode = 5` no exigen permisos privilegiados. Con `settings put global enable_freeform_support 1` (ajuste único persistente por ADB), A5 lanza Waze en `Rect(120, 0, 2004, 896)` sin barra de título en el Navifly, lo suspende mediante intent `HOME` interno cuando se abren Aplicaciones, Ajustes, Estadísticas, Asistente, Clima o Sensores PDC, y lo restaura al cerrarlos. |
+| Ventana libre (*Freeform*) en el hueco central | **Descartada tras prueba real en el Navifly (19/12/2026).** Aunque en el emulador abría y ocultaba Waze, en el coche el motor OpenGL de Waze seguía renderizando al ancho completo (recortándose dentro de la ventana) y la pila Freeform quedaba atascada por encima de A5 al abrir otros menús. |
+| Waze a pantalla completa + HUD flotante de A5 (`SYSTEM_ALERT_WINDOW`) | **Adoptada.** Waze corre nativo a `2400 × 896` sin recortes ni bloqueos. `TelemetryService` gestiona una pastilla arrastrable de telemetría (velocidad, marcha, RPM y vuelta a A5) y los paneles flotantes de Clima y PDC encima de Waze, retirándolos automáticamente al volver a A5. |
 
 El [informe de pruebas y firmware](../feature-poi/WAZE-APK-ANALYSIS.md#prueba-de-waze-junto-al-tema-mapa-18-de-diciembre-de-2026)
 recoge los ensayos con una copia experimental anterior al AVD actual.
@@ -141,22 +141,21 @@ El mismo informe trata por separado la obtención de datos para POI.
 
 ## Configuración en el coche y validación
 
-### Activación única por ADB en el Navifly
+### Activación (sin ADB ni root)
+
+1. En A5 Cockpit entra en **Ajustes → Mapa → HUD sobre Navegador**.
+2. Déjalo en **Activo** y pulsa **Conceder Permiso de Superposición** para habilitar *Mostrar sobre otras apps* para A5 Cockpit.
+3. Si activaste Freeform en pruebas anteriores, desactívalo en el coche:
 
 ```bash
-adb shell settings put global enable_freeform_support 1
-adb shell settings put global force_resizable_activities 1
+adb shell settings put global enable_freeform_support 0
+adb shell settings put global force_resizable_activities 0
 ```
 
-### Comportamiento implementado (`FreeformNavigation`)
+### Comportamiento implementado (`FloatingCockpitOverlayController`)
 
-- **Tema Mapa (`HomeTheme.MAP`) + `enable_freeform_support = 1`:**
-  - Primer toque en el icono de navegación: abre el navegador configurado (Waze por defecto) en modo Freeform con los bounds exactos del hueco central (`120..2004 × 0..896` en `2400 × 896`), ajusta el margen superior de la columna derecha para no solaparse con la barra de estado del Navifly y coloca fondo negro detrás de la barra superior.
-  - Segundo toque en el icono de navegación (o botón Inicio del sistema): oculta Waze y vuelve a mostrar MapLibre.
-  - Al abrir **Aplicaciones, Ajustes, Estadísticas, Asistente, Climatización o Sensores de aparcamiento (PDC)**: A5 suspende temporalmente Waze en segundo plano (sin matar la ruta) mediante un intent `HOME` interno y lo vuelve a mostrar automáticamente en el mismo hueco al cerrar el panel.
-- **Resto de temas o equipos sin `enable_freeform_support = 1`:** conserva el lanzamiento externo a pantalla completa habitual.
-
-### Pendiente de validar en carretera en el Navifly
-
-- Recuperación de foco y posición tras volver del MMI original y tras la cámara trasera / sensores PDC.
-- Comportamiento del teclado en pantalla de Waze y tacto cerca del borde izquierdo del hueco (`x = 120`) tras un reinicio completo con Freeform habilitado.
+- Mientras **A5 Cockpit está visible** (`MainActivity.onStart`): los overlays flotantes permanecen retirados.
+- Al abrir **Waze** (u otra app externa, `MainActivity.onStop`):
+  - Aparece una **pastilla flotante arrastrable** (por defecto arriba a la derecha, bajo la barra de estado y lejos del botón amarillo de reportes de Waze) con velocidad, marcha, microbarra de RPM y botón de vuelta inmediata a A5; su posición `(x, y)` se guarda al soltarla.
+  - Al ajustar el **climatizador** (`00/A1/1C`) o activar los **sensores de aparcamiento (PDC)**, el panel correspondiente se muestra centrado sobre Waze con esquinas redondeadas transparentes y desaparece automáticamente al terminar (o al pulsar cerrar).
+- Al pulsar el botón Inicio de la pastilla y volver a A5, todo overlay flotante se retira al instante.

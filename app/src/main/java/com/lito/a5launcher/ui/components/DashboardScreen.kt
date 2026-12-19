@@ -4,7 +4,6 @@ import android.Manifest
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.drawable.Drawable
-import android.graphics.Rect as AndroidRect
 import android.os.SystemClock
 import android.provider.OpenableColumns
 import androidx.activity.compose.BackHandler
@@ -75,9 +74,15 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
+import android.content.Context
+import android.content.Intent
+import android.provider.Settings
 import androidx.core.content.ContextCompat
 import androidx.core.content.edit
 import androidx.core.graphics.drawable.toBitmap
+import androidx.core.net.toUri
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.lito.a5launcher.A5_FUEL_TANK_CAPACITY_LITRES
 import com.lito.a5launcher.AppLanguage
@@ -350,33 +355,7 @@ fun DashboardScreen(viewModel: LauncherViewModel, modifier: Modifier = Modifier)
     // Diagnostics change on every GPS fix; only the log path may restart effects here.
     val mapDebugLogPath by remember { derivedStateOf { mapDiagnostics.debugLogPath } }
     val coroutineScope = rememberCoroutineScope()
-    val externalHomeSequence by viewModel.externalHomeSequence.collectAsStateWithLifecycle()
-    var mapSlotBounds by remember { mutableStateOf<AndroidRect?>(null) }
-    var embeddedNavigationRequested by remember { mutableStateOf(false) }
-    var wasEmbeddedNavigationSuspended by remember { mutableStateOf(false) }
-    var climateOverlayVisible by remember { mutableStateOf(false) }
-    var parkingOverlayVisible by remember { mutableStateOf(false) }
-    val launchNavigation = {
-        val bounds = mapSlotBounds
-        val canEmbed = homeTheme == HomeTheme.MAP &&
-            viewModel.isFreeformNavigationSupported() &&
-            com.lito.a5launcher.FreeformNavigation.isValidBounds(bounds)
-        if (canEmbed && bounds != null) {
-            if (embeddedNavigationRequested) {
-                embeddedNavigationRequested = false
-                wasEmbeddedNavigationSuspended = false
-                viewModel.hideFreeformNavigation()
-            } else {
-                statisticsPanel = null
-                embeddedNavigationRequested = true
-                wasEmbeddedNavigationSuspended = false
-                viewModel.launchWaze(freeformBounds = bounds)
-            }
-        } else {
-            viewModel.launchWaze()
-        }
-    }
-    val currentLaunchNavigation by rememberUpdatedState(launchNavigation)
+    val launchNavigation = { viewModel.launchWaze() }
     val poiRepository = remember { PoiRepository(context.applicationContext) }
     val locationRepository = remember(context) { LocationRepository(context) }
     var poiSnapshot by remember { mutableStateOf(PoiSnapshot()) }
@@ -644,22 +623,13 @@ fun DashboardScreen(viewModel: LauncherViewModel, modifier: Modifier = Modifier)
     }
     val homeActions = remember(viewModel) {
         HomeActions(
-            onNavigation = { currentLaunchNavigation() },
+            onNavigation = launchNavigation,
             onAssistant = { currentStartAssistantTurn() },
             onApps = { showApps = true },
             onLauncherSettings = { showLauncherSettings = true },
-            onDeviceSettings = {
-                embeddedNavigationRequested = false
-                viewModel.launchSettings()
-            },
-            onRecents = {
-                embeddedNavigationRequested = false
-                viewModel.openRecentApps()
-            },
-            onMmi = {
-                embeddedNavigationRequested = false
-                viewModel.launchOriginalMMI()
-            },
+            onDeviceSettings = viewModel::launchSettings,
+            onRecents = viewModel::openRecentApps,
+            onMmi = viewModel::launchOriginalMMI,
             onStatistics = { scope ->
                 statisticsPanel = toggleStatisticsPanel(current = statisticsPanel, requested = scope)
             },
@@ -753,63 +723,14 @@ fun DashboardScreen(viewModel: LauncherViewModel, modifier: Modifier = Modifier)
                     climateState = climateState,
                     contentPadding = contentPadding,
                     modifier = Modifier.fillMaxSize(),
-                    onVisibleChanged = { climateOverlayVisible = it },
                 )
                 ParkingRadarMapOverlayHost(
                     parkingRadarState = parkingRadarState,
                     contentPadding = contentPadding,
                     modifier = Modifier.fillMaxSize(),
-                    onVisibleChanged = { parkingOverlayVisible = it },
                 )
             },
         )
-    }
-
-    val embeddedNavigationSuspended by remember {
-        derivedStateOf {
-            showApps ||
-                showLauncherSettings ||
-                statisticsPanel != null ||
-                pendingRefuelConfirmation != null ||
-                showManualPartialResetConfirmation ||
-                homeState.assistantActive.value ||
-                climateOverlayVisible ||
-                parkingOverlayVisible
-        }
-    }
-    val embeddedNavigationVisible =
-        homeTheme == HomeTheme.MAP && embeddedNavigationRequested && !embeddedNavigationSuspended
-
-    LaunchedEffect(externalHomeSequence) {
-        if (externalHomeSequence > 0L && embeddedNavigationRequested) {
-            embeddedNavigationRequested = false
-            wasEmbeddedNavigationSuspended = false
-        }
-    }
-
-    LaunchedEffect(homeTheme) {
-        if (homeTheme != HomeTheme.MAP && embeddedNavigationRequested) {
-            embeddedNavigationRequested = false
-            wasEmbeddedNavigationSuspended = false
-            viewModel.hideFreeformNavigation()
-        }
-    }
-
-    LaunchedEffect(embeddedNavigationRequested, embeddedNavigationSuspended) {
-        if (!embeddedNavigationRequested || homeTheme != HomeTheme.MAP) {
-            wasEmbeddedNavigationSuspended = false
-            return@LaunchedEffect
-        }
-        if (embeddedNavigationSuspended) {
-            wasEmbeddedNavigationSuspended = true
-            viewModel.hideFreeformNavigation()
-        } else if (wasEmbeddedNavigationSuspended) {
-            wasEmbeddedNavigationSuspended = false
-            val bounds = mapSlotBounds
-            if (com.lito.a5launcher.FreeformNavigation.isValidBounds(bounds)) {
-                viewModel.launchWaze(freeformBounds = bounds, bypassCooldown = true)
-            }
-        }
     }
 
     BoxWithConstraints(
@@ -839,15 +760,7 @@ fun DashboardScreen(viewModel: LauncherViewModel, modifier: Modifier = Modifier)
                     HomeTheme.HORIZON -> HorizonHomeLayout(homeState, homeActions, homeSlots)
                     HomeTheme.FACETS -> FacetsHomeLayout(homeState, homeActions, homeSlots)
                     HomeTheme.TELEMETRY -> TelemetryHomeLayout(homeState, homeActions, homeSlots)
-                    HomeTheme.MAP -> MapHomeLayout(
-                        homeState,
-                        homeActions,
-                        homeSlots,
-                        embeddedNavigationVisible = embeddedNavigationVisible,
-                        onMapSlotBoundsChanged = { bounds ->
-                            if (mapSlotBounds != bounds) mapSlotBounds = bounds
-                        },
-                    )
+                    HomeTheme.MAP -> MapHomeLayout(homeState, homeActions, homeSlots)
                     HomeTheme.SPORT_RS -> SportRsHomeLayout(homeState, homeActions, homeSlots)
                     HomeTheme.SUBMARINE -> IllustratedHomeLayout(IllustratedStyle.SUBMARINE, homeState, homeActions, homeSlots)
                     HomeTheme.MOON -> IllustratedHomeLayout(IllustratedStyle.MOON, homeState, homeActions, homeSlots)
@@ -873,8 +786,6 @@ fun DashboardScreen(viewModel: LauncherViewModel, modifier: Modifier = Modifier)
                     darkModeActive = darkModeActive,
                     onClose = { showApps = false },
                     onLaunch = {
-                        embeddedNavigationRequested = false
-                        wasEmbeddedNavigationSuspended = false
                         viewModel.launchApp(it)
                         showApps = false
                     },
@@ -1404,6 +1315,58 @@ private fun LauncherSettingsTabs(
 }
 
 @Composable
+private fun FloatingHudSettingsSection() {
+    val context = LocalContext.current
+    val prefs = remember(context) {
+        context.getSharedPreferences("launcher_settings", Context.MODE_PRIVATE)
+    }
+    var enabled by remember(prefs) {
+        mutableStateOf(prefs.getBoolean(FLOATING_HUD_PREF_KEY, true))
+    }
+    var canDrawOverlays by remember(context) {
+        mutableStateOf(Settings.canDrawOverlays(context))
+    }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        canDrawOverlays = Settings.canDrawOverlays(context)
+        com.lito.a5launcher.TelemetryService.refreshOverlayPermission()
+    }
+    val toggleLabels = mapOf(
+        false to stringResource(R.string.map_inactive),
+        true to stringResource(R.string.map_active),
+    )
+    SettingsLabel(stringResource(R.string.floating_hud_title))
+    SegmentedSettingsSelector(
+        options = listOf(false, true),
+        selected = enabled,
+        label = { active -> toggleLabels.getValue(active) },
+        onSelected = { active ->
+            enabled = active
+            prefs.edit { putBoolean(FLOATING_HUD_PREF_KEY, active) }
+            com.lito.a5launcher.TelemetryService.setFloatingHudEnabled(active)
+        },
+    )
+    if (enabled && !canDrawOverlays) {
+        Spacer(Modifier.height(8.dp))
+        SettingsActionButton(
+            text = stringResource(R.string.floating_hud_grant_permission),
+            controlHeight = SettingsDimensions.ActionHeight,
+            modifier = Modifier.fillMaxWidth(),
+            icon = SettingsIcons.Lock,
+        ) {
+            try {
+                val intent = Intent(
+                    Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                    "package:${context.packageName}".toUri(),
+                ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                context.startActivity(intent)
+            } catch (_: Exception) {
+                // Ignore if system overlay settings activity is unavailable.
+            }
+        }
+    }
+}
+
+@Composable
 private fun MapSettingsPanel(
     diagnostics: MapDiagnostics,
     mapTileStyle: MapTileStyle,
@@ -1468,6 +1431,10 @@ private fun MapSettingsPanel(
                 label = MapCacheLimit::displayName,
                 onSelected = onMapCacheLimitChanged,
             )
+            Spacer(Modifier.height(SettingsDimensions.SectionGap))
+            SettingsDivider()
+            Spacer(Modifier.height(SettingsDimensions.SectionGap))
+            FloatingHudSettingsSection()
         }
 
         SettingsCard(Modifier.weight(1f).fillMaxHeight()) {

@@ -1,6 +1,8 @@
 package com.lito.a5launcher.ui.components
 
+import android.os.SystemClock
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -105,29 +107,32 @@ internal fun ClimateMapOverlayHost(
     climateState: State<VehicleClimateState>,
     contentPadding: PaddingValues,
     modifier: Modifier = Modifier,
-    onVisibleChanged: (Boolean) -> Unit = {},
 ) {
     val climate = climateState.value
     var visible by remember { mutableStateOf(false) }
     var dismissedSequence by remember { mutableLongStateOf(0L) }
 
     LaunchedEffect(climate.interactionSequence) {
-        if (climate.interactionSequence <= 0L || climate.interactionSequence == dismissedSequence) {
+        val ageMs = if (climate.updatedAtElapsedMs > 0L) {
+            (SystemClock.elapsedRealtime() - climate.updatedAtElapsedMs).coerceAtLeast(0L)
+        } else {
+            0L
+        }
+        if (
+            climate.interactionSequence <= 0L ||
+            climate.interactionSequence == dismissedSequence ||
+            ageMs >= CLIMATE_PANEL_AUTO_HIDE_MS
+        ) {
             visible = false
             return@LaunchedEffect
         }
         visible = true
-        delay(CLIMATE_PANEL_AUTO_HIDE_MS)
+        delay(CLIMATE_PANEL_AUTO_HIDE_MS - ageMs)
         visible = false
     }
 
-    val effectiveVisible = visible && climate.available
-    LaunchedEffect(effectiveVisible) {
-        onVisibleChanged(effectiveVisible)
-    }
-
     AnimatedVisibility(
-        visible = effectiveVisible,
+        visible = visible && climate.available,
         enter = fadeIn(tween(160)),
         exit = fadeOut(tween(220)),
         modifier = modifier,
@@ -159,7 +164,9 @@ internal fun ClimateMapPanel(
     modifier: Modifier = Modifier,
     contentPadding: PaddingValues = PaddingValues(),
 ) {
-    BackHandler(onBack = onClose)
+    if (LocalOnBackPressedDispatcherOwner.current != null) {
+        BackHandler(onBack = onClose)
+    }
     val tokens = LocalHomeTokens.current
     val locale = LocalConfiguration.current.locales[0]
 

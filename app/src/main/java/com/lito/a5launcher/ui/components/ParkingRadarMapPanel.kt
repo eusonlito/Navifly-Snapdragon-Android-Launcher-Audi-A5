@@ -1,6 +1,7 @@
 package com.lito.a5launcher.ui.components
 
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -82,7 +83,6 @@ internal fun ParkingRadarMapOverlayHost(
     parkingRadarState: State<ParkingRadarState>,
     contentPadding: PaddingValues,
     modifier: Modifier = Modifier,
-    onVisibleChanged: (Boolean) -> Unit = {},
 ) {
     val radar = parkingRadarState.value
     var dismissed by remember { mutableStateOf(false) }
@@ -91,13 +91,8 @@ internal fun ParkingRadarMapOverlayHost(
         if (!radar.shouldDisplay) dismissed = false
     }
 
-    val effectiveVisible = radar.shouldDisplay && !dismissed
-    LaunchedEffect(effectiveVisible) {
-        onVisibleChanged(effectiveVisible)
-    }
-
     AnimatedVisibility(
-        visible = effectiveVisible,
+        visible = radar.shouldDisplay && !dismissed,
         enter = fadeIn(tween(150)),
         exit = fadeOut(tween(200)),
         modifier = modifier,
@@ -121,7 +116,9 @@ internal fun ParkingRadarMapPanel(
     modifier: Modifier = Modifier,
     contentPadding: PaddingValues = PaddingValues(),
 ) {
-    BackHandler(onBack = onClose)
+    if (LocalOnBackPressedDispatcherOwner.current != null) {
+        BackHandler(onBack = onClose)
+    }
     val tokens = LocalHomeTokens.current
     val locale = LocalConfiguration.current.locales[0]
 

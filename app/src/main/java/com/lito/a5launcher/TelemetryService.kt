@@ -41,6 +41,8 @@ import com.lito.a5launcher.model.TurnSignalsState
 import com.lito.a5launcher.model.VehicleClimateState
 import com.lito.a5launcher.model.VehicleImmediateState
 import com.lito.a5launcher.model.VehicleLightsState
+import com.lito.a5launcher.ui.components.FLOATING_HUD_PREF_KEY
+import com.lito.a5launcher.ui.components.FloatingCockpitOverlayController
 import com.szchoiceway.eventcenter.ICallbackfn
 import com.szchoiceway.eventcenter.IEventService
 import kotlinx.coroutines.CoroutineScope
@@ -286,7 +288,26 @@ class TelemetryService : Service() {
         private const val RANGE_PENDING_FUEL_BITS = "pending_fuel_bits"
         private const val FUNCTIONAL_EVENT_PREFS = "functional_event_settings"
         private const val CONSUMPTION_CALIBRATION_PREFS = "consumption_calibration"
+        private val launcherVisibleFlow = MutableStateFlow(true)
+        private val floatingHudEnabledFlow = MutableStateFlow(true)
+        private val overlayPermissionRefreshFlow = MutableStateFlow(0L)
+
+        fun setLauncherVisible(visible: Boolean) {
+            launcherVisibleFlow.value = visible
+            overlayPermissionRefreshFlow.value += 1L
+        }
+
+        fun setFloatingHudEnabled(enabled: Boolean) {
+            floatingHudEnabledFlow.value = enabled
+            overlayPermissionRefreshFlow.value += 1L
+        }
+
+        fun refreshOverlayPermission() {
+            overlayPermissionRefreshFlow.value += 1L
+        }
     }
+
+    private var floatingOverlayController: FloatingCockpitOverlayController? = null
 
     private val binder = LocalBinder()
     // EventCenter sends related fields as an ordered stream. A single worker
@@ -815,6 +836,21 @@ class TelemetryService : Service() {
             Log.w(TAG, "EventCenter broadcast receiver unavailable: ${it.message}")
         }
         startEventServiceConnection(initialDelayMs = 0L)
+        floatingHudEnabledFlow.value = getSharedPreferences("launcher_settings", MODE_PRIVATE)
+            .getBoolean(FLOATING_HUD_PREF_KEY, true)
+        floatingOverlayController = FloatingCockpitOverlayController(
+            context = this,
+            launcherVisibleFlow = launcherVisibleFlow,
+            hudEnabledFlow = floatingHudEnabledFlow,
+            permissionRefreshFlow = overlayPermissionRefreshFlow,
+            speedFlow = speedFlow,
+            rpmFlow = rpmFlow,
+            gearFlow = calculatedGearFlow,
+            climateFlow = climateFlow,
+            parkingRadarFlow = parkingRadarFlow,
+        ).also { controller ->
+            controller.start()
+        }
         // The provider does not exist in the emulator. The capture did not store
         // its belt value, so replay starts with the belt buckled.
         if (BuildConfig.TELEMETRY_REPLAY_ENABLED && !isBound) {
@@ -827,6 +863,8 @@ class TelemetryService : Service() {
     override fun onDestroy() {
         Log.i(TAG, "Destroying TelemetryService...")
         shuttingDown = true
+        floatingOverlayController?.destroy()
+        floatingOverlayController = null
         eventConnectionJob?.cancel()
         eventConnectionJob = null
         tripMetricsJob?.cancel()

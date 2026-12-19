@@ -172,6 +172,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         logLifecycle("RESUME | task=$taskId")
+        TelemetryService.refreshOverlayPermission()
         showDashboardWhenUnlocked()
     }
 
@@ -187,6 +188,7 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         logLifecycle("START | task=$taskId")
+        TelemetryService.setLauncherVisible(true)
         showDashboardWhenUnlocked()
     }
 
@@ -197,6 +199,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         logLifecycle("STOP | task=$taskId | finishing=$isFinishing")
+        TelemetryService.setLauncherVisible(false)
         super.onStop()
     }
 
@@ -204,9 +207,6 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         logLifecycle("NEW_INTENT | task=$taskId | intent=${intent.lifecycleDescription()}")
-        if (FreeformNavigation.isExternalHomeIntent(intent)) {
-            viewModel.onExternalHomeIntent()
-        }
         showDashboardWhenUnlocked()
     }
 
