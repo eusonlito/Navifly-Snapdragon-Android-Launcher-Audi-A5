@@ -144,6 +144,7 @@
     <string name="floating_hud_grant_permission">Conceder Permiso de Superposición</string>
     <string name="floating_hud_expand">Extender HUD</string>
     <string name="floating_hud_collapse">Compactar HUD</string>
+    <string name="floating_hud_close">Cerrar HUD</string>
     <string name="map_automatic">Automático</string>
     <string name="map_light">Claro</string>
     <string name="map_dark">Oscuro</string>
@@ -461,7 +462,6 @@
     <string name="system_device_storage">Disco</string>
     <string name="system_device_free">libre</string>
     <string name="system_device_display">Pantalla</string>
-    <string name="system_device_uptime">Activo</string>
     <string name="assistant_credentials">Credenciales</string>
     <string name="functional_logs_timeline">Eventos capturados</string>
     <string name="journey_history_any_date">Cualquiera</string>

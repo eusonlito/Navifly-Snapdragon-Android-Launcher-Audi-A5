@@ -77,7 +77,7 @@ No instales esta versión esperando compatibilidad con:
 - **HUD flotante sobre Navegador** (`SYSTEM_ALERT_WINDOW`) anclado al lateral derecho en modo **Extendido** y **Compacto** (marcha, RPM, temperatura exterior, 6 métricas de viaje y vehículo, nivel de combustible y testigos) sobre Waze a pantalla completa sin duplicar velocidad ni botón Home.
 - Asistente IA opcional mediante OpenAI o Gemini, con Google Places para
   búsquedas cercanas y navegación mediante Waze.
-- Actualización desde la última publicación de GitHub, con verificación del checksum, selección de un APK local y diagnóstico en vivo del dispositivo (CPU, RAM, disco, pantalla y tiempo activo).
+- Actualización desde la última publicación de GitHub, con verificación del checksum, selección de un APK local y diagnóstico en vivo del dispositivo (CPU, RAM, disco y pantalla).
 - Herramientas de diagnóstico y exportación de logs del mapa y del Asistente IA.
 - Inicio progresivo: primero aparecen los relojes y después el resto del
   dashboard, sin mostrar antes la interfaz completa durante un instante.

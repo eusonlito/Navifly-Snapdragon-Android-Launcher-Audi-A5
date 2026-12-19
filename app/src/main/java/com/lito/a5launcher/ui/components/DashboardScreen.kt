@@ -1732,18 +1732,18 @@ private fun SystemSettingsPanel(
                 }
             }
             SettingsSectionTitle(stringResource(R.string.system_device), SettingsIcons.Monitor)
-            Spacer(Modifier.height(4.dp))
-            DeviceSpecRow(
+            Spacer(Modifier.height(6.dp))
+            SettingsValueRow(
                 label = stringResource(R.string.system_device_model),
                 value = hardware.model,
                 icon = SettingsIcons.Monitor,
             )
-            DeviceSpecRow(
+            SettingsValueRow(
                 label = stringResource(R.string.system_android_version),
                 value = hardware.androidVersion,
                 icon = SettingsIcons.Info,
             )
-            DeviceSpecRow(
+            SettingsValueRow(
                 label = stringResource(R.string.system_device_cpu),
                 value = hardware.cpuSummary,
                 icon = SettingsIcons.Chip,
@@ -1760,15 +1760,10 @@ private fun SystemSettingsPanel(
                 usedFraction = hardware.storage.usedFraction,
                 icon = SettingsIcons.Database,
             )
-            DeviceSpecRow(
+            SettingsValueRow(
                 label = stringResource(R.string.system_device_display),
                 value = hardware.displaySummary,
                 icon = SettingsIcons.Layers,
-            )
-            DeviceSpecRow(
-                label = stringResource(R.string.system_device_uptime),
-                value = formatDeviceUptime(hardware.uptimeMs),
-                icon = SettingsIcons.Clock,
                 divider = false,
             )
             Spacer(Modifier.weight(1f))
@@ -1779,7 +1774,7 @@ private fun SystemSettingsPanel(
                     fontSize = 11.sp,
                     fontWeight = FontWeight.SemiBold,
                 )
-                Spacer(Modifier.height(6.dp))
+                Spacer(Modifier.height(8.dp))
             }
             SettingsActionButton(
                 text = stringResource(R.string.device_reboot_button),
@@ -1789,43 +1784,6 @@ private fun SystemSettingsPanel(
                 icon = SettingsIcons.Power,
                 onClick = onReboot,
             )
-        }
-    }
-}
-
-@Composable
-private fun DeviceSpecRow(
-    label: String,
-    value: String,
-    icon: ImageVector,
-    divider: Boolean = true,
-) {
-    Column(Modifier.fillMaxWidth()) {
-        Row(
-            Modifier.fillMaxWidth().height(29.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(icon, contentDescription = null, tint = SettingsPalette.MutedText, modifier = Modifier.size(14.dp))
-            Spacer(Modifier.width(8.dp))
-            Text(
-                label,
-                color = SettingsPalette.MutedText,
-                fontSize = 11.5.sp,
-                maxLines = 1,
-                modifier = Modifier.padding(end = 10.dp),
-            )
-            Spacer(Modifier.weight(1f))
-            Text(
-                value,
-                color = SettingsPalette.Text,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        if (divider) {
-            Box(Modifier.fillMaxWidth().height(1.dp).background(SettingsPalette.Border.copy(alpha = .7f)))
         }
     }
 }
@@ -1844,23 +1802,23 @@ private fun DeviceCapacityRow(
     }
     Column(Modifier.fillMaxWidth()) {
         Row(
-            Modifier.fillMaxWidth().padding(top = 5.dp, bottom = 3.dp),
+            Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 5.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(icon, contentDescription = null, tint = SettingsPalette.MutedText, modifier = Modifier.size(14.dp))
-            Spacer(Modifier.width(8.dp))
+            Icon(icon, contentDescription = null, tint = SettingsPalette.MutedText, modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(10.dp))
             Text(
                 label,
                 color = SettingsPalette.MutedText,
-                fontSize = 11.5.sp,
+                fontSize = 12.sp,
                 maxLines = 1,
-                modifier = Modifier.padding(end = 8.dp),
+                modifier = Modifier.padding(end = 10.dp),
             )
             Spacer(Modifier.weight(1f))
             Text(
                 value,
                 color = SettingsPalette.Text,
-                fontSize = 11.5.sp,
+                fontSize = 12.5.sp,
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -1881,7 +1839,7 @@ private fun DeviceCapacityRow(
                     .background(barColor),
             )
         }
-        Spacer(Modifier.height(5.dp))
+        Spacer(Modifier.height(8.dp))
         Box(Modifier.fillMaxWidth().height(1.dp).background(SettingsPalette.Border.copy(alpha = .7f)))
     }
 }

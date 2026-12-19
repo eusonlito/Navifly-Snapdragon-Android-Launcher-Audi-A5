@@ -34,14 +34,6 @@ class SystemDeviceDiagnosticsTest {
     }
 
     @Test
-    fun formatsUptimeAcrossMinutesHoursAndDays() {
-        assertEquals("0m", formatDeviceUptime(0L))
-        assertEquals("42m", formatDeviceUptime(42L * 60_000L))
-        assertEquals("3h 15m", formatDeviceUptime((3L * 60 + 15) * 60_000L))
-        assertEquals("2d 4h 5m", formatDeviceUptime(((2L * 24 + 4) * 60 + 5) * 60_000L))
-    }
-
-    @Test
     fun buildsCpuSummaryWithFallbackToHardware() {
         assertEquals(
             "SM6225 · 8 cores · arm64-v8a",

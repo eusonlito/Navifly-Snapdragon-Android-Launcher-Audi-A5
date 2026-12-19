@@ -145,6 +145,7 @@
     <string name="floating_hud_grant_permission">Grant Overlay Permission</string>
     <string name="floating_hud_expand">Expand HUD</string>
     <string name="floating_hud_collapse">Compact HUD</string>
+    <string name="floating_hud_close">Close HUD</string>
     <string name="map_automatic">Automatic</string>
     <string name="map_light">Light</string>
     <string name="map_dark">Dark</string>
@@ -458,7 +459,6 @@
     <string name="system_device_storage">Storage</string>
     <string name="system_device_free">free</string>
     <string name="system_device_display">Display</string>
-    <string name="system_device_uptime">Uptime</string>
     <string name="assistant_credentials">Credentials</string>
     <string name="functional_logs_timeline">Captured events</string>
     <string name="journey_history_any_date">Any</string>

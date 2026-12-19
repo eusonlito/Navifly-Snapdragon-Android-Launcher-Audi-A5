@@ -41,6 +41,13 @@ class FloatingCockpitOverlayTest {
     }
 
     @Test
+    fun hidesDockWhenDismissedForSessionWhileKeepingModalEligibility() {
+        assertTrue(shouldShowFloatingHudDock(hudActive = true, dismissedForSession = false))
+        assertFalse(shouldShowFloatingHudDock(hudActive = true, dismissedForSession = true))
+        assertFalse(shouldShowFloatingHudDock(hudActive = false, dismissedForSession = false))
+    }
+
+    @Test
     fun parkingModalTakesPriorityOverClimateModal() {
         assertEquals(
             FloatingModalKind.PARKING,

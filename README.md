@@ -75,7 +75,7 @@ Do not install this build expecting compatibility with:
 - Expandable/compactable right-side **Navigation HUD Overlay** (`SYSTEM_ALERT_WINDOW`) showing gear, RPM bar, outside temperature, all 6 trip/vehicle metrics, fuel gauge and witnesses over full-screen Waze without duplicating speed or the system Home bar.
 - Optional OpenAI or Gemini AI Assistant, with Google Places for nearby searches
   and Waze navigation.
-- In-app updates from the latest GitHub Release, with checksum verification, local APK selection and live device hardware diagnostics (CPU, RAM, storage, display and uptime).
+- In-app updates from the latest GitHub Release, with checksum verification, local APK selection and live device hardware diagnostics (CPU, RAM, storage and display).
 - Map and AI Assistant diagnostic log export.
 - A progressive startup reveal that brings in the gauges before the rest of the
   dashboard, without briefly flashing the complete interface first.

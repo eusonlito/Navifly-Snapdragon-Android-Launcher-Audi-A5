@@ -5,7 +5,6 @@ import android.content.Context
 import android.os.Build
 import android.os.Environment
 import android.os.StatFs
-import android.os.SystemClock
 import android.view.WindowManager
 import java.util.Locale
 import kotlin.math.roundToInt
@@ -32,7 +31,6 @@ internal data class DeviceHardwareSnapshot(
     val ram: ByteCapacitySnapshot,
     val storage: ByteCapacitySnapshot,
     val displaySummary: String,
-    val uptimeMs: Long,
 )
 
 internal fun formatDeviceCapacityBytes(bytes: Long, locale: Locale): String {
@@ -58,18 +56,6 @@ internal fun formatDeviceUsageLine(
     val total = formatDeviceCapacityBytes(capacity.totalBytes, locale)
     val free = formatDeviceCapacityBytes(capacity.availableBytes, locale)
     return "$used / $total · $free $freeLabel"
-}
-
-internal fun formatDeviceUptime(uptimeMs: Long): String {
-    val totalMinutes = (uptimeMs.coerceAtLeast(0L) / 60_000L)
-    val days = totalMinutes / (24L * 60L)
-    val hours = (totalMinutes % (24L * 60L)) / 60L
-    val minutes = totalMinutes % 60L
-    return when {
-        days > 0L -> "${days}d ${hours}h ${minutes}m"
-        hours > 0L -> "${hours}h ${minutes}m"
-        else -> "${minutes}m"
-    }
 }
 
 internal fun buildCpuSummary(
@@ -149,6 +135,5 @@ internal fun readDeviceHardwareSnapshot(
         ram = ram,
         storage = storage,
         displaySummary = displaySummary,
-        uptimeMs = SystemClock.elapsedRealtime(),
     )
 }
