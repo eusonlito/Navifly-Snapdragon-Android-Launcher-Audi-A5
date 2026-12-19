@@ -142,7 +142,8 @@
     <string name="map_cache_maximum">Caché Máxima</string>
     <string name="floating_hud_title">HUD sobre Navegador</string>
     <string name="floating_hud_grant_permission">Conceder Permiso de Superposición</string>
-    <string name="floating_hud_return_home">Volver a A5 Cockpit</string>
+    <string name="floating_hud_expand">Extender HUD</string>
+    <string name="floating_hud_collapse">Compactar HUD</string>
     <string name="map_automatic">Automático</string>
     <string name="map_light">Claro</string>
     <string name="map_dark">Oscuro</string>

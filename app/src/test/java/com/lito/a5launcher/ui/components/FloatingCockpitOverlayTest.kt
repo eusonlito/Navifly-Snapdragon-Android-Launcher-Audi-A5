@@ -1,5 +1,6 @@
 package com.lito.a5launcher.ui.components
 
+import com.lito.a5launcher.model.DoorStatus
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -8,64 +9,147 @@ import org.junit.Test
 class FloatingCockpitOverlayTest {
 
     @Test
-    fun floatingHudShowsOnlyWhenLauncherIsBackgroundedEnabledAndPermitted() {
-        assertTrue(shouldShowFloatingHud(launcherVisible = false, enabled = true, canDrawOverlays = true))
-        assertFalse(shouldShowFloatingHud(launcherVisible = true, enabled = true, canDrawOverlays = true))
-        assertFalse(shouldShowFloatingHud(launcherVisible = false, enabled = false, canDrawOverlays = true))
-        assertFalse(shouldShowFloatingHud(launcherVisible = false, enabled = true, canDrawOverlays = false))
+    fun showsFloatingHudOnlyWhenLauncherIsBackgroundedEnabledAndPermitted() {
+        assertTrue(
+            shouldShowFloatingHud(
+                launcherVisible = false,
+                enabled = true,
+                canDrawOverlays = true,
+            ),
+        )
+        assertFalse(
+            shouldShowFloatingHud(
+                launcherVisible = true,
+                enabled = true,
+                canDrawOverlays = true,
+            ),
+        )
+        assertFalse(
+            shouldShowFloatingHud(
+                launcherVisible = false,
+                enabled = false,
+                canDrawOverlays = true,
+            ),
+        )
+        assertFalse(
+            shouldShowFloatingHud(
+                launcherVisible = false,
+                enabled = true,
+                canDrawOverlays = false,
+            ),
+        )
     }
 
     @Test
-    fun parkingOverlayTakesPriorityOverClimateWhenBothAreActive() {
+    fun parkingModalTakesPriorityOverClimateModal() {
         assertEquals(
             FloatingModalKind.PARKING,
-            resolveFloatingModalKind(hudActive = true, parkingActive = true, climateActive = true),
+            resolveFloatingModalKind(
+                hudActive = true,
+                parkingActive = true,
+                climateActive = true,
+            ),
         )
         assertEquals(
             FloatingModalKind.CLIMATE,
-            resolveFloatingModalKind(hudActive = true, parkingActive = false, climateActive = true),
+            resolveFloatingModalKind(
+                hudActive = true,
+                parkingActive = false,
+                climateActive = true,
+            ),
         )
         assertEquals(
             FloatingModalKind.NONE,
-            resolveFloatingModalKind(hudActive = false, parkingActive = true, climateActive = true),
+            resolveFloatingModalKind(
+                hudActive = false,
+                parkingActive = true,
+                climateActive = true,
+            ),
         )
     }
 
     @Test
-    fun clampsDraggedOverlayInsideDisplayBounds() {
+    fun clampsRightDockedOverlayPositionInsideDisplayBounds() {
         assertEquals(
             8 to 8,
-            clampOverlayPosition(
-                x = -120,
-                y = -40,
-                viewWidth = 460,
-                viewHeight = 140,
-                screenWidth = 2400,
-                screenHeight = 896,
+            clampRightDockedOverlayPosition(
+                rightInset = -50,
+                topInset = -20,
+                viewWidth = 472,
+                viewHeight = 440,
+                screenWidth = 1920,
+                screenHeight = 720,
+                marginPx = 8,
             ),
         )
         assertEquals(
-            1932 to 748,
-            clampOverlayPosition(
-                x = 2600,
-                y = 1100,
-                viewWidth = 460,
-                viewHeight = 140,
-                screenWidth = 2400,
-                screenHeight = 896,
+            1440 to 272,
+            clampRightDockedOverlayPosition(
+                rightInset = 1800,
+                topInset = 700,
+                viewWidth = 472,
+                viewHeight = 440,
+                screenWidth = 1920,
+                screenHeight = 720,
+                marginPx = 8,
             ),
         )
     }
 
     @Test
-    fun placesDefaultHudAtTopRightClearOfStatusBar() {
+    fun resolvesCompactAlertSeverityForIndicatorDot() {
         assertEquals(
-            1900 to 76,
-            defaultHudPosition(
-                screenWidth = 2400,
-                hudWidthPx = 464,
-                topMarginPx = 76,
-                rightMarginPx = 36,
+            CompactAlertLevel.NONE,
+            resolveCompactAlertLevel(
+                doors = DoorStatus(),
+                seatbeltAlert = false,
+                parkingBrake = false,
+                fuelLitres = 35,
+            ),
+        )
+        assertEquals(
+            CompactAlertLevel.WARNING,
+            resolveCompactAlertLevel(
+                doors = DoorStatus(),
+                seatbeltAlert = false,
+                parkingBrake = false,
+                fuelLitres = 22,
+            ),
+        )
+        assertEquals(
+            CompactAlertLevel.CRITICAL,
+            resolveCompactAlertLevel(
+                doors = DoorStatus(driverOpen = true),
+                seatbeltAlert = false,
+                parkingBrake = false,
+                fuelLitres = 35,
+            ),
+        )
+        assertEquals(
+            CompactAlertLevel.CRITICAL,
+            resolveCompactAlertLevel(
+                doors = DoorStatus(),
+                seatbeltAlert = true,
+                parkingBrake = false,
+                fuelLitres = 35,
+            ),
+        )
+        assertEquals(
+            CompactAlertLevel.CRITICAL,
+            resolveCompactAlertLevel(
+                doors = DoorStatus(),
+                seatbeltAlert = false,
+                parkingBrake = true,
+                fuelLitres = 35,
+            ),
+        )
+        assertEquals(
+            CompactAlertLevel.CRITICAL,
+            resolveCompactAlertLevel(
+                doors = DoorStatus(),
+                seatbeltAlert = false,
+                parkingBrake = false,
+                fuelLitres = 4,
             ),
         )
     }

@@ -4,8 +4,11 @@
 A5 Cockpit mantiene MapLibre en todos los temas y abre Waze a pantalla completa
 (`2400 × 896`) para preservar al 100 % su motor OpenGL, tacto, zoom y teclado.
 Cuando A5 pasa a segundo plano y tiene el permiso estándar *Mostrar sobre otras apps*,
-`FloatingCockpitOverlayController` superpone una pastilla arrastrable con velocidad,
-marcha, barra de RPM y botón de vuelta a A5, además de mostrar los paneles de
+`FloatingCockpitOverlayController` superpone en el corredor derecho libre (debajo de la barra
+superior permanente de Navifly y por encima de la barra inferior/botón de reporte de Waze)
+un panel arrastrable con modo **Extendido** y **Compacto** (marcha, RPM con barra segmentada,
+temperatura exterior, consumo, autonomía, viaje, parcial, nivel de combustible y testigos,
+sin duplicar botón Home ni velocidad), además de mostrar los paneles flotantes de
 Climatización y Sensores de aparcamiento (PDC) encima del navegador al activarse.
 
 ## Resultado que buscamos
