@@ -22,10 +22,10 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -36,8 +36,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
@@ -67,9 +65,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -130,19 +125,20 @@ internal const val FLOATING_HUD_PREF_KEY = "floating_navigation_hud_enabled"
 private const val FLOATING_HUD_EXPANDED_KEY = "floating_navigation_hud_expanded"
 private const val FLOATING_HUD_RIGHT_INSET_KEY = "floating_navigation_hud_right_inset"
 private const val FLOATING_HUD_TOP_INSET_KEY = "floating_navigation_hud_top_inset"
-private const val FLOATING_HUD_SCALE_KEY = "floating_navigation_hud_scale"
-internal const val FLOATING_HUD_MIN_SCALE = 0.80f
-internal const val FLOATING_HUD_DEFAULT_SCALE = 1.00f
-internal const val FLOATING_HUD_MAX_SCALE = 1.60f
-internal const val FLOATING_HUD_DENSE_MAX_SCALE = 1.40f
-internal const val FLOATING_HUD_SCALE_STEP = 0.10f
+private const val FLOATING_HUD_LEGACY_SCALE_KEY = "floating_navigation_hud_scale"
+private const val FLOATING_HUD_WIDTH_DP_KEY = "floating_navigation_hud_width_dp"
+private const val FLOATING_HUD_HEIGHT_DP_KEY = "floating_navigation_hud_height_dp"
+internal const val FLOATING_HUD_MIN_WIDTH_DP = 176f
+internal const val FLOATING_HUD_DEFAULT_WIDTH_DP = 206f
+internal const val FLOATING_HUD_MIN_HEIGHT_DP = 190f
+internal const val FLOATING_HUD_DEFAULT_HEIGHT_DP = 228f
 private const val UNSET_POSITION = Int.MIN_VALUE
-private const val COMPACT_RPM_SEGMENTS = 12
 private const val EXPANDED_RPM_SEGMENTS = 18
 private const val HUD_FUEL_SEGMENTS = 12
 private const val DEFAULT_TOP_MARGIN_DP = 54f
 private const val DEFAULT_RIGHT_MARGIN_DP = 14f
-private const val CORNER_RESIZE_HIT_DP = 36f
+private const val EDGE_RESIZE_HIT_DP = 28f
+private const val SCREEN_EDGE_MARGIN_DP = 8f
 
 internal enum class FloatingModalKind {
     NONE,
@@ -186,60 +182,117 @@ internal fun clampRightDockedOverlayPosition(
     return rightInset.coerceIn(marginPx, maxRightInset) to topInset.coerceIn(marginPx, maxTopInset)
 }
 
-internal fun clampFloatingHudScale(
-    scale: Float,
-    maxScale: Float = FLOATING_HUD_MAX_SCALE,
-): Float {
-    if (!scale.isFinite()) return FLOATING_HUD_DEFAULT_SCALE
-    val effectiveMax = maxScale.coerceAtLeast(FLOATING_HUD_MIN_SCALE)
-    val clamped = scale.coerceIn(FLOATING_HUD_MIN_SCALE, effectiveMax)
-    return (clamped * 100f).roundToInt() / 100f
+internal data class HudSizeDp(
+    val widthDp: Float = FLOATING_HUD_DEFAULT_WIDTH_DP,
+    val heightDp: Float = FLOATING_HUD_DEFAULT_HEIGHT_DP,
+)
+
+internal data class HudResizeEdges(
+    val left: Boolean = false,
+    val right: Boolean = false,
+    val top: Boolean = false,
+    val bottom: Boolean = false,
+) {
+    val any: Boolean get() = left || right || top || bottom
 }
 
-internal fun stepFloatingHudScale(
-    currentScale: Float,
-    delta: Float,
-    maxScale: Float = FLOATING_HUD_MAX_SCALE,
-): Float = clampFloatingHudScale(currentScale + delta, maxScale)
+internal data class HudResizeDragResult(
+    val widthPx: Int,
+    val heightPx: Int,
+    val rightInset: Int,
+    val topInset: Int,
+)
 
-internal fun computeDraggedHudScale(
-    startScale: Float,
+internal fun clampFloatingHudSizeDp(
+    widthDp: Float,
+    heightDp: Float,
+    maxWidthDp: Float,
+    maxHeightDp: Float,
+): HudSizeDp {
+    val safeMaxW = maxWidthDp.coerceAtLeast(FLOATING_HUD_MIN_WIDTH_DP)
+    val safeMaxH = maxHeightDp.coerceAtLeast(FLOATING_HUD_MIN_HEIGHT_DP)
+    val safeW = if (widthDp.isFinite()) widthDp else FLOATING_HUD_DEFAULT_WIDTH_DP
+    val safeH = if (heightDp.isFinite()) heightDp else FLOATING_HUD_DEFAULT_HEIGHT_DP
+    return HudSizeDp(
+        widthDp = safeW.coerceIn(FLOATING_HUD_MIN_WIDTH_DP, safeMaxW),
+        heightDp = safeH.coerceIn(FLOATING_HUD_MIN_HEIGHT_DP, safeMaxH),
+    )
+}
+
+internal fun computeHudContentScale(
+    widthDp: Float,
+    heightDp: Float,
+    baseWidthDp: Float = FLOATING_HUD_DEFAULT_WIDTH_DP,
+    baseHeightDp: Float = FLOATING_HUD_DEFAULT_HEIGHT_DP,
+): Float {
+    val wRatio = (widthDp / baseWidthDp).coerceAtLeast(0.75f)
+    val hRatio = (heightDp / baseHeightDp).coerceAtLeast(0.75f)
+    return minOf(wRatio, hRatio).coerceIn(0.80f, 2.20f)
+}
+
+internal fun detectHudResizeEdges(
+    localX: Float,
+    localY: Float,
+    viewWidth: Int,
+    viewHeight: Int,
+    edgeHitPx: Float,
+    allowVertical: Boolean,
+): HudResizeEdges {
+    if (viewWidth <= 0 || viewHeight <= 0) return HudResizeEdges()
+    val horizontalHit = edgeHitPx.coerceAtMost(viewWidth / 3f)
+    val verticalHit = edgeHitPx.coerceAtMost(viewHeight / 3f)
+    return HudResizeEdges(
+        left = localX <= horizontalHit,
+        right = localX >= viewWidth - horizontalHit,
+        top = allowVertical && localY <= verticalHit,
+        bottom = allowVertical && localY >= viewHeight - verticalHit,
+    )
+}
+
+internal fun computeFreeResizeDrag(
+    edges: HudResizeEdges,
     startWidthPx: Int,
     startHeightPx: Int,
+    startRightInset: Int,
+    startTopInset: Int,
     deltaX: Float,
     deltaY: Float,
-    maxScale: Float = FLOATING_HUD_MAX_SCALE,
-): Float {
-    if (startWidthPx <= 0 || startHeightPx <= 0) {
-        return clampFloatingHudScale(startScale, maxScale)
+    minWidthPx: Int,
+    minHeightPx: Int,
+    screenWidth: Int,
+    screenHeight: Int,
+    marginPx: Int = 8,
+): HudResizeDragResult {
+    var newWidthPx = startWidthPx
+    var newRightInset = startRightInset
+    if (edges.left) {
+        val maxAllowedW = (screenWidth - startRightInset - marginPx).coerceAtLeast(minWidthPx)
+        newWidthPx = (startWidthPx - deltaX).roundToInt().coerceIn(minWidthPx, maxAllowedW)
+    } else if (edges.right) {
+        val fixedLeft = screenWidth - startRightInset - startWidthPx
+        val maxAllowedW = (screenWidth - fixedLeft - marginPx).coerceAtLeast(minWidthPx)
+        newWidthPx = (startWidthPx + deltaX).roundToInt().coerceIn(minWidthPx, maxAllowedW)
+        newRightInset = (screenWidth - fixedLeft - newWidthPx).coerceAtLeast(marginPx)
     }
-    val widthRatio = (startWidthPx - deltaX) / startWidthPx.toFloat()
-    val heightRatio = (startHeightPx + deltaY) / startHeightPx.toFloat()
-    val combinedRatio = (widthRatio + heightRatio) * 0.5f
-    return clampFloatingHudScale(startScale * combinedRatio, maxScale)
-}
 
-internal enum class CompactAlertLevel {
-    NONE,
-    WARNING,
-    CRITICAL,
-}
-
-internal fun resolveCompactAlertLevel(
-    doors: DoorStatus,
-    seatbeltAlert: Boolean,
-    parkingBrake: Boolean,
-    fuelLitres: Int,
-): CompactAlertLevel {
-    val anyDoorOpen = doors.driverOpen || doors.passengerOpen ||
-        doors.rearLeftOpen || doors.rearRightOpen || doors.hoodOpen || doors.trunkOpen
-    val fuelTone = fuelSegmentTone(fuelSegments(fuelLitres))
-    return when {
-        anyDoorOpen || seatbeltAlert || parkingBrake || fuelTone == FuelSegmentTone.RED ->
-            CompactAlertLevel.CRITICAL
-        fuelTone == FuelSegmentTone.YELLOW -> CompactAlertLevel.WARNING
-        else -> CompactAlertLevel.NONE
+    var newHeightPx = startHeightPx
+    var newTopInset = startTopInset
+    if (edges.bottom) {
+        val maxAllowedH = (screenHeight - startTopInset - marginPx).coerceAtLeast(minHeightPx)
+        newHeightPx = (startHeightPx + deltaY).roundToInt().coerceIn(minHeightPx, maxAllowedH)
+    } else if (edges.top) {
+        val fixedBottom = startTopInset + startHeightPx
+        val maxAllowedH = (fixedBottom - marginPx).coerceAtLeast(minHeightPx)
+        newHeightPx = (startHeightPx - deltaY).roundToInt().coerceIn(minHeightPx, maxAllowedH)
+        newTopInset = (fixedBottom - newHeightPx).coerceAtLeast(marginPx)
     }
+
+    return HudResizeDragResult(
+        widthPx = newWidthPx,
+        heightPx = newHeightPx,
+        rightInset = newRightInset,
+        topInset = newTopInset,
+    )
 }
 
 /**
@@ -280,7 +333,7 @@ internal class FloatingCockpitOverlayController(
 
     private val hudExpandedFlow = MutableStateFlow(true)
     private val hudDismissedForSessionFlow = MutableStateFlow(false)
-    private val hudScaleFlow = MutableStateFlow(FLOATING_HUD_DEFAULT_SCALE)
+    private val hudSizeFlow = MutableStateFlow(HudSizeDp())
     private val hudResizeModeFlow = MutableStateFlow(false)
     private val climateModalVisible = MutableStateFlow(false)
     private val parkingModalDismissed = MutableStateFlow(false)
@@ -290,9 +343,7 @@ internal class FloatingCockpitOverlayController(
     fun start() {
         lastClimateSequenceSeen = climateFlow.value.interactionSequence
         hudExpandedFlow.value = prefs.getBoolean(FLOATING_HUD_EXPANDED_KEY, true)
-        hudScaleFlow.value = clampFloatingHudScale(
-            prefs.getFloat(FLOATING_HUD_SCALE_KEY, FLOATING_HUD_DEFAULT_SCALE),
-        )
+        hudSizeFlow.value = restoreSavedHudSize()
 
         mainScope.launch {
             combine(
@@ -329,6 +380,12 @@ internal class FloatingCockpitOverlayController(
         mainScope.launch {
             hudDismissedForSessionFlow.collect {
                 syncHudDockWindow()
+            }
+        }
+
+        mainScope.launch {
+            hudResizeModeFlow.collect { resizeMode ->
+                syncHudResizeWindowFlags(resizeMode)
             }
         }
 
@@ -377,20 +434,72 @@ internal class FloatingCockpitOverlayController(
         }
     }
 
+    private fun restoreSavedHudSize(): HudSizeDp {
+        val bounds = windowManager.currentWindowMetrics.bounds
+        val density = context.resources.displayMetrics.density
+        val maxWidthDp = (bounds.width() / density) - SCREEN_EDGE_MARGIN_DP * 2f
+        val maxHeightDp = (bounds.height() / density) - SCREEN_EDGE_MARGIN_DP * 2f
+        val hasExplicitSize = prefs.contains(FLOATING_HUD_WIDTH_DP_KEY) &&
+            prefs.contains(FLOATING_HUD_HEIGHT_DP_KEY)
+        val rawWidthDp: Float
+        val rawHeightDp: Float
+        if (hasExplicitSize) {
+            rawWidthDp = prefs.getFloat(FLOATING_HUD_WIDTH_DP_KEY, FLOATING_HUD_DEFAULT_WIDTH_DP)
+            rawHeightDp = prefs.getFloat(FLOATING_HUD_HEIGHT_DP_KEY, FLOATING_HUD_DEFAULT_HEIGHT_DP)
+        } else if (prefs.contains(FLOATING_HUD_LEGACY_SCALE_KEY)) {
+            val legacyScale = prefs.getFloat(FLOATING_HUD_LEGACY_SCALE_KEY, 1f)
+                .takeIf { it.isFinite() }
+                ?.coerceIn(0.80f, 1.60f)
+                ?: 1f
+            rawWidthDp = FLOATING_HUD_DEFAULT_WIDTH_DP * legacyScale
+            rawHeightDp = FLOATING_HUD_DEFAULT_HEIGHT_DP * legacyScale
+        } else {
+            rawWidthDp = FLOATING_HUD_DEFAULT_WIDTH_DP
+            rawHeightDp = FLOATING_HUD_DEFAULT_HEIGHT_DP
+        }
+        return clampFloatingHudSizeDp(
+            widthDp = rawWidthDp,
+            heightDp = rawHeightDp,
+            maxWidthDp = maxWidthDp,
+            maxHeightDp = maxHeightDp,
+        )
+    }
+
+    private fun syncHudResizeWindowFlags(resizeMode: Boolean) {
+        val window = hudWindow ?: return
+        val desiredFlags = if (resizeMode) {
+            window.params.flags or WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH
+        } else {
+            window.params.flags and WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH.inv()
+        }
+        if (window.params.flags != desiredFlags) {
+            window.params.flags = desiredFlags
+            runCatching {
+                windowManager.updateViewLayout(window.rootView, window.params)
+            }.let { }
+        }
+    }
+
     private fun attachHudDockIfNeeded() {
         if (hudWindow != null || !Settings.canDrawOverlays(context)) return
         val bounds = windowManager.currentWindowMetrics.bounds
         val density = context.resources.displayMetrics.density
         val denseVertical = (bounds.height() / density) < 400f
-        val maxScale = if (denseVertical) FLOATING_HUD_DENSE_MAX_SCALE else FLOATING_HUD_MAX_SCALE
-        val initialScale = clampFloatingHudScale(hudScaleFlow.value, maxScale)
-        if (hudScaleFlow.value != initialScale) {
-            hudScaleFlow.value = initialScale
+        val maxWidthDp = (bounds.width() / density) - SCREEN_EDGE_MARGIN_DP * 2f
+        val maxHeightDp = (bounds.height() / density) - SCREEN_EDGE_MARGIN_DP * 2f
+        val initialSize = clampFloatingHudSizeDp(
+            widthDp = hudSizeFlow.value.widthDp,
+            heightDp = hudSizeFlow.value.heightDp,
+            maxWidthDp = maxWidthDp,
+            maxHeightDp = maxHeightDp,
+        )
+        if (hudSizeFlow.value != initialSize) {
+            hudSizeFlow.value = initialSize
         }
         val defaultRightInsetPx = (DEFAULT_RIGHT_MARGIN_DP * density).roundToInt()
         val defaultTopInsetPx = (DEFAULT_TOP_MARGIN_DP * density).roundToInt()
-        val estimatedWidthPx = (206f * density * initialScale).roundToInt()
-        val estimatedHeightPx = (224f * density * initialScale).roundToInt()
+        val estimatedWidthPx = (initialSize.widthDp * density).roundToInt()
+        val estimatedHeightPx = (initialSize.heightDp * density).roundToInt()
 
         val savedRight = prefs.getInt(FLOATING_HUD_RIGHT_INSET_KEY, UNSET_POSITION)
         val savedTop = prefs.getInt(FLOATING_HUD_TOP_INSET_KEY, UNSET_POSITION)
@@ -409,13 +518,16 @@ internal class FloatingCockpitOverlayController(
             defaultRightInsetPx to defaultTopInsetPx
         }
 
+        val initialFlags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+            WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+            if (hudResizeModeFlow.value) WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH else 0
+
         val params = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
-                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            initialFlags,
             PixelFormat.TRANSLUCENT,
         ).apply {
             // Anchoring to TOP|END keeps the right edge rock-steady when
@@ -434,23 +546,32 @@ internal class FloatingCockpitOverlayController(
                     putInt(FLOATING_HUD_TOP_INSET_KEY, topInset)
                 }
             },
-            isCornerResizeEnabled = { hudResizeModeFlow.value && hudExpandedFlow.value },
-            currentScale = { hudScaleFlow.value },
-            maxScale = maxScale,
-            onScalePreview = { next ->
-                val clamped = clampFloatingHudScale(next, maxScale)
-                if (hudScaleFlow.value != clamped) {
-                    hudScaleFlow.value = clamped
+            isResizeMode = { hudResizeModeFlow.value },
+            allowVerticalResize = { hudExpandedFlow.value },
+            onSizePreview = { widthDp, heightDp ->
+                updateHudSize(
+                    widthDp = widthDp ?: hudSizeFlow.value.widthDp,
+                    heightDp = heightDp ?: hudSizeFlow.value.heightDp,
+                    persist = false,
+                )
+            },
+            onSizeCommitted = { rightInset, topInset ->
+                val current = hudSizeFlow.value
+                prefs.edit {
+                    putFloat(FLOATING_HUD_WIDTH_DP_KEY, current.widthDp)
+                    putFloat(FLOATING_HUD_HEIGHT_DP_KEY, current.heightDp)
+                    putInt(FLOATING_HUD_RIGHT_INSET_KEY, rightInset)
+                    putInt(FLOATING_HUD_TOP_INSET_KEY, topInset)
                 }
             },
-            onScaleCommitted = { finalScale ->
-                updateHudScale(finalScale, persist = true, maxScale = maxScale)
+            onOutsideTouchInResizeMode = {
+                hudResizeModeFlow.value = false
             },
         ) {
             val tokens = homeTokensFor(HomeTheme.MAP, dark = true)
             CompositionLocalProvider(LocalHomeTokens provides tokens) {
                 val expanded by hudExpandedFlow.collectAsState()
-                val scale by hudScaleFlow.collectAsState()
+                val hudSize by hudSizeFlow.collectAsState()
                 val resizeMode by hudResizeModeFlow.collectAsState()
                 val rpm by rpmFlow.collectAsState()
                 val gear by gearFlow.collectAsState()
@@ -469,8 +590,7 @@ internal class FloatingCockpitOverlayController(
                 FloatingRightTelemetryDock(
                     expanded = expanded,
                     denseVertical = denseVertical,
-                    scale = scale,
-                    maxScale = maxScale,
+                    sizeDp = hudSize,
                     resizeMode = resizeMode,
                     rpm = rpm,
                     gear = gear,
@@ -493,23 +613,6 @@ internal class FloatingCockpitOverlayController(
                     onToggleResizeMode = {
                         hudResizeModeFlow.value = !hudResizeModeFlow.value
                     },
-                    onExitResizeMode = {
-                        hudResizeModeFlow.value = false
-                    },
-                    onStepScale = { delta ->
-                        updateHudScale(
-                            nextScale = stepFloatingHudScale(hudScaleFlow.value, delta, maxScale),
-                            persist = true,
-                            maxScale = maxScale,
-                        )
-                    },
-                    onResetScale = {
-                        updateHudScale(
-                            nextScale = FLOATING_HUD_DEFAULT_SCALE,
-                            persist = true,
-                            maxScale = maxScale,
-                        )
-                    },
                     onClose = {
                         hudResizeModeFlow.value = false
                         hudDismissedForSessionFlow.value = true
@@ -523,17 +626,29 @@ internal class FloatingCockpitOverlayController(
         }
     }
 
-    private fun updateHudScale(
-        nextScale: Float,
+    private fun updateHudSize(
+        widthDp: Float,
+        heightDp: Float,
         persist: Boolean,
-        maxScale: Float,
     ) {
-        val clamped = clampFloatingHudScale(nextScale, maxScale)
-        if (hudScaleFlow.value != clamped) {
-            hudScaleFlow.value = clamped
+        val bounds = windowManager.currentWindowMetrics.bounds
+        val density = context.resources.displayMetrics.density
+        val maxWidthDp = (bounds.width() / density) - SCREEN_EDGE_MARGIN_DP * 2f
+        val maxHeightDp = (bounds.height() / density) - SCREEN_EDGE_MARGIN_DP * 2f
+        val clamped = clampFloatingHudSizeDp(
+            widthDp = widthDp,
+            heightDp = heightDp,
+            maxWidthDp = maxWidthDp,
+            maxHeightDp = maxHeightDp,
+        )
+        if (hudSizeFlow.value != clamped) {
+            hudSizeFlow.value = clamped
         }
         if (persist) {
-            prefs.edit { putFloat(FLOATING_HUD_SCALE_KEY, clamped) }
+            prefs.edit {
+                putFloat(FLOATING_HUD_WIDTH_DP_KEY, clamped.widthDp)
+                putFloat(FLOATING_HUD_HEIGHT_DP_KEY, clamped.heightDp)
+            }
         }
     }
 
@@ -617,11 +732,11 @@ internal class FloatingCockpitOverlayController(
         params: WindowManager.LayoutParams,
         draggable: Boolean,
         onPositionSaved: ((rightInset: Int, topInset: Int) -> Unit)? = null,
-        isCornerResizeEnabled: () -> Boolean = { false },
-        currentScale: () -> Float = { FLOATING_HUD_DEFAULT_SCALE },
-        maxScale: Float = FLOATING_HUD_MAX_SCALE,
-        onScalePreview: ((Float) -> Unit)? = null,
-        onScaleCommitted: ((Float) -> Unit)? = null,
+        isResizeMode: () -> Boolean = { false },
+        allowVerticalResize: () -> Boolean = { true },
+        onSizePreview: ((widthDp: Float?, heightDp: Float?) -> Unit)? = null,
+        onSizeCommitted: ((rightInset: Int, topInset: Int) -> Unit)? = null,
+        onOutsideTouchInResizeMode: (() -> Unit)? = null,
         content: @Composable () -> Unit,
     ): AttachedOverlayWindow? {
         val lifecycleOwner = OverlayLifecycleOwner()
@@ -641,11 +756,11 @@ internal class FloatingCockpitOverlayController(
                 onDragFinished = { rightInset, topInset ->
                     onPositionSaved?.invoke(rightInset, topInset)
                 },
-                isCornerResizeEnabled = isCornerResizeEnabled,
-                currentScale = currentScale,
-                maxScale = maxScale,
-                onScalePreview = onScalePreview,
-                onScaleCommitted = onScaleCommitted,
+                isResizeMode = isResizeMode,
+                allowVerticalResize = allowVerticalResize,
+                onSizePreview = onSizePreview,
+                onSizeCommitted = onSizeCommitted,
+                onOutsideTouchInResizeMode = onOutsideTouchInResizeMode,
             ).apply {
                 setViewTreeLifecycleOwner(lifecycleOwner)
                 setViewTreeSavedStateRegistryOwner(lifecycleOwner)
@@ -675,26 +790,26 @@ internal class FloatingCockpitOverlayController(
     }
 
     /**
-     * Tracks moves and bottom-left corner resizes in absolute screen coordinates
+     * Tracks moves and free edge/corner resizes in absolute screen coordinates
      * ([MotionEvent.getRawX] / [MotionEvent.getRawY]) so moving or resizing the
-     * `WindowManager` window under the user's finger never oscillates, while taps
-     * and header long-presses pass directly through to Compose.
+     * `WindowManager` window under the user's finger never oscillates, while taps,
+     * header long-presses, and outside taps (to exit resize mode) work reliably.
      */
     private class DraggableOverlayContainer(
         context: Context,
         private val windowManager: WindowManager,
         private val params: WindowManager.LayoutParams,
         private val onDragFinished: (rightInset: Int, topInset: Int) -> Unit,
-        private val isCornerResizeEnabled: () -> Boolean,
-        private val currentScale: () -> Float,
-        private val maxScale: Float,
-        private val onScalePreview: ((Float) -> Unit)?,
-        private val onScaleCommitted: ((Float) -> Unit)?,
+        private val isResizeMode: () -> Boolean,
+        private val allowVerticalResize: () -> Boolean,
+        private val onSizePreview: ((widthDp: Float?, heightDp: Float?) -> Unit)?,
+        private val onSizeCommitted: ((rightInset: Int, topInset: Int) -> Unit)?,
+        private val onOutsideTouchInResizeMode: (() -> Unit)?,
     ) : FrameLayout(context) {
         private enum class GestureMode {
             NONE,
             MOVE,
-            RESIZE_CORNER,
+            RESIZE_FREE,
         }
 
         private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop.toFloat()
@@ -705,13 +820,12 @@ internal class FloatingCockpitOverlayController(
         private var startTopInset = 0
         private var startWidthPx = 0
         private var startHeightPx = 0
-        private var startScale = FLOATING_HUD_DEFAULT_SCALE
-        private var pendingCornerResize = false
+        private var pendingResizeEdges = HudResizeEdges()
         private var gestureMode = GestureMode.NONE
 
         init {
             addOnLayoutChangeListener { _, left, top, right, bottom, _, _, _, _ ->
-                if (gestureMode == GestureMode.MOVE) return@addOnLayoutChangeListener
+                if (gestureMode != GestureMode.NONE) return@addOnLayoutChangeListener
                 val viewWidth = (right - left).coerceAtLeast(1)
                 val viewHeight = (bottom - top).coerceAtLeast(1)
                 val bounds = windowManager.currentWindowMetrics.bounds
@@ -735,11 +849,14 @@ internal class FloatingCockpitOverlayController(
             }
         }
 
-        private fun isInBottomLeftCorner(localX: Float, localY: Float): Boolean {
-            if (!isCornerResizeEnabled()) return false
-            val hitPx = (CORNER_RESIZE_HIT_DP * density * currentScale())
-                .coerceAtLeast(CORNER_RESIZE_HIT_DP * density)
-            return localX <= hitPx && localY >= (height - hitPx)
+        override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+            if (ev.actionMasked == MotionEvent.ACTION_OUTSIDE) {
+                if (gestureMode == GestureMode.NONE && isResizeMode()) {
+                    onOutsideTouchInResizeMode?.invoke()
+                }
+                return false
+            }
+            return super.dispatchTouchEvent(ev)
         }
 
         private fun captureDownState(ev: MotionEvent) {
@@ -749,8 +866,18 @@ internal class FloatingCockpitOverlayController(
             startTopInset = params.y
             startWidthPx = width.coerceAtLeast(1)
             startHeightPx = height.coerceAtLeast(1)
-            startScale = currentScale()
-            pendingCornerResize = isInBottomLeftCorner(ev.x, ev.y)
+            pendingResizeEdges = if (isResizeMode()) {
+                detectHudResizeEdges(
+                    localX = ev.x,
+                    localY = ev.y,
+                    viewWidth = startWidthPx,
+                    viewHeight = startHeightPx,
+                    edgeHitPx = EDGE_RESIZE_HIT_DP * density,
+                    allowVertical = allowVerticalResize(),
+                )
+            } else {
+                HudResizeEdges()
+            }
             gestureMode = GestureMode.NONE
         }
 
@@ -760,8 +887,8 @@ internal class FloatingCockpitOverlayController(
                 MotionEvent.ACTION_MOVE -> {
                     val distance = hypot((ev.rawX - downRawX).toDouble(), (ev.rawY - downRawY).toDouble())
                     if (distance > touchSlop) {
-                        gestureMode = if (pendingCornerResize) {
-                            GestureMode.RESIZE_CORNER
+                        gestureMode = if (pendingResizeEdges.any) {
+                            GestureMode.RESIZE_FREE
                         } else {
                             GestureMode.MOVE
                         }
@@ -772,7 +899,7 @@ internal class FloatingCockpitOverlayController(
                 MotionEvent.ACTION_CANCEL,
                 -> {
                     gestureMode = GestureMode.NONE
-                    pendingCornerResize = false
+                    pendingResizeEdges = HudResizeEdges()
                 }
             }
             return false
@@ -790,8 +917,8 @@ internal class FloatingCockpitOverlayController(
                     if (gestureMode == GestureMode.NONE &&
                         hypot(dx.toDouble(), dy.toDouble()) > touchSlop
                     ) {
-                        gestureMode = if (pendingCornerResize) {
-                            GestureMode.RESIZE_CORNER
+                        gestureMode = if (pendingResizeEdges.any) {
+                            GestureMode.RESIZE_FREE
                         } else {
                             GestureMode.MOVE
                         }
@@ -815,16 +942,41 @@ internal class FloatingCockpitOverlayController(
                                 }.let { }
                             }
                         }
-                        GestureMode.RESIZE_CORNER -> {
-                            val nextScale = computeDraggedHudScale(
-                                startScale = startScale,
+                        GestureMode.RESIZE_FREE -> {
+                            val bounds = windowManager.currentWindowMetrics.bounds
+                            val result = computeFreeResizeDrag(
+                                edges = pendingResizeEdges,
                                 startWidthPx = startWidthPx,
                                 startHeightPx = startHeightPx,
+                                startRightInset = startRightInset,
+                                startTopInset = startTopInset,
                                 deltaX = dx,
                                 deltaY = dy,
-                                maxScale = maxScale,
+                                minWidthPx = (FLOATING_HUD_MIN_WIDTH_DP * density).roundToInt(),
+                                minHeightPx = (FLOATING_HUD_MIN_HEIGHT_DP * density).roundToInt(),
+                                screenWidth = bounds.width(),
+                                screenHeight = bounds.height(),
+                                marginPx = (SCREEN_EDGE_MARGIN_DP * density).roundToInt(),
                             )
-                            onScalePreview?.invoke(nextScale)
+                            if (params.x != result.rightInset || params.y != result.topInset) {
+                                params.x = result.rightInset
+                                params.y = result.topInset
+                                runCatching {
+                                    windowManager.updateViewLayout(this, params)
+                                }.let { }
+                            }
+                            onSizePreview?.invoke(
+                                if (pendingResizeEdges.left || pendingResizeEdges.right) {
+                                    result.widthPx / density
+                                } else {
+                                    null
+                                },
+                                if (pendingResizeEdges.top || pendingResizeEdges.bottom) {
+                                    result.heightPx / density
+                                } else {
+                                    null
+                                },
+                            )
                         }
                         GestureMode.NONE -> Unit
                     }
@@ -835,7 +987,7 @@ internal class FloatingCockpitOverlayController(
                 -> {
                     when (gestureMode) {
                         GestureMode.MOVE -> onDragFinished(params.x, params.y)
-                        GestureMode.RESIZE_CORNER -> onScaleCommitted?.invoke(currentScale())
+                        GestureMode.RESIZE_FREE -> onSizeCommitted?.invoke(params.x, params.y)
                         GestureMode.NONE -> {
                             if (event.actionMasked == MotionEvent.ACTION_UP) {
                                 performClick()
@@ -843,7 +995,7 @@ internal class FloatingCockpitOverlayController(
                         }
                     }
                     gestureMode = GestureMode.NONE
-                    pendingCornerResize = false
+                    pendingResizeEdges = HudResizeEdges()
                     return true
                 }
             }
@@ -913,8 +1065,7 @@ internal class FloatingCockpitOverlayController(
 private fun FloatingRightTelemetryDock(
     expanded: Boolean,
     denseVertical: Boolean,
-    scale: Float,
-    maxScale: Float,
+    sizeDp: HudSizeDp,
     resizeMode: Boolean,
     rpm: Int,
     gear: String,
@@ -931,25 +1082,24 @@ private fun FloatingRightTelemetryDock(
     vehicleLights: VehicleLightsState,
     onToggleExpanded: () -> Unit,
     onToggleResizeMode: () -> Unit,
-    onExitResizeMode: () -> Unit,
-    onStepScale: (Float) -> Unit,
-    onResetScale: () -> Unit,
     onClose: () -> Unit,
 ) {
     val tokens = LocalHomeTokens.current
     val locale = LocalConfiguration.current.locales[0]
     val baseDensity = LocalDensity.current
-    val scaledDensity = remember(baseDensity, scale) {
+    val contentScale = computeHudContentScale(sizeDp.widthDp, sizeDp.heightDp)
+    val scaledDensity = remember(baseDensity, contentScale) {
         Density(
-            density = baseDensity.density * scale,
+            density = baseDensity.density * contentScale,
             fontScale = baseDensity.fontScale,
         )
     }
+    val logicalWidth = (sizeDp.widthDp / contentScale).dp
+    val logicalHeight = (sizeDp.heightDp / contentScale).dp
 
     CompositionLocalProvider(LocalDensity provides scaledDensity) {
         val shape = RoundedCornerShape(16.dp)
         val accent = tokens.accent
-        val alertLevel = resolveCompactAlertLevel(doors, seatbeltAlert, parkingBrake, fuelLitres)
 
         Box(
             modifier = Modifier
@@ -965,7 +1115,7 @@ private fun FloatingRightTelemetryDock(
                         Brush.linearGradient(
                             colors = listOf(
                                 accent,
-                                accent.copy(alpha = .75f),
+                                accent.copy(alpha = .78f),
                                 accent,
                             ),
                         )
@@ -983,6 +1133,8 @@ private fun FloatingRightTelemetryDock(
         ) {
             if (expanded) {
                 ExpandedTelemetryContent(
+                    width = logicalWidth,
+                    height = logicalHeight,
                     rpm = rpm,
                     gear = gear,
                     outsideTemp = outsideTemp,
@@ -998,42 +1150,34 @@ private fun FloatingRightTelemetryDock(
                     vehicleLights = vehicleLights,
                     locale = locale,
                     dense = denseVertical,
-                    scale = scale,
-                    maxScale = maxScale,
-                    resizeMode = resizeMode,
                     onCollapse = onToggleExpanded,
                     onToggleResizeMode = onToggleResizeMode,
-                    onExitResizeMode = onExitResizeMode,
-                    onStepScale = onStepScale,
-                    onResetScale = onResetScale,
                     onClose = onClose,
                 )
             } else {
                 CompactTelemetryContent(
-                    rpm = rpm,
+                    width = logicalWidth,
                     gear = gear,
+                    fuelLitres = fuelLitres,
                     outsideTemp = outsideTemp,
-                    alertLevel = alertLevel,
+                    doors = doors,
+                    seatbeltAlert = seatbeltAlert,
+                    parkingBrake = parkingBrake,
+                    lightsActive = lightsActive,
+                    vehicleLights = vehicleLights,
                     locale = locale,
-                    scale = scale,
-                    maxScale = maxScale,
-                    resizeMode = resizeMode,
+                    dense = denseVertical,
                     onExpand = onToggleExpanded,
                     onToggleResizeMode = onToggleResizeMode,
-                    onExitResizeMode = onExitResizeMode,
-                    onStepScale = onStepScale,
-                    onResetScale = onResetScale,
                     onClose = onClose,
                 )
             }
 
-            if (expanded && resizeMode) {
-                HudCornerResizeGrip(
+            if (resizeMode) {
+                HudResizeFrameOverlay(
                     color = accent,
-                    modifier = Modifier
-                        .align(Alignment.BottomStart)
-                        .padding(start = 1.5.dp, bottom = 1.5.dp)
-                        .size(28.dp),
+                    allowVertical = expanded,
+                    modifier = Modifier.matchParentSize(),
                 )
             }
         }
@@ -1042,19 +1186,19 @@ private fun FloatingRightTelemetryDock(
 
 @Composable
 private fun CompactTelemetryContent(
-    rpm: Int,
+    width: Dp,
     gear: String,
+    fuelLitres: Int,
     outsideTemp: Double,
-    alertLevel: CompactAlertLevel,
+    doors: DoorStatus,
+    seatbeltAlert: Boolean,
+    parkingBrake: Boolean,
+    lightsActive: Boolean,
+    vehicleLights: VehicleLightsState,
     locale: Locale,
-    scale: Float,
-    maxScale: Float,
-    resizeMode: Boolean,
+    dense: Boolean,
     onExpand: () -> Unit,
     onToggleResizeMode: () -> Unit,
-    onExitResizeMode: () -> Unit,
-    onStepScale: (Float) -> Unit,
-    onResetScale: () -> Unit,
     onClose: () -> Unit,
 ) {
     val tokens = LocalHomeTokens.current
@@ -1062,28 +1206,35 @@ private fun CompactTelemetryContent(
     val haptic = LocalHapticFeedback.current
     val currentOnToggleResizeMode by rememberUpdatedState(onToggleResizeMode)
     val tempText = formatOutsideTemperature(outsideTemp, locale)
+    val fuelTone = fuelSegmentTone(fuelSegments(fuelLitres))
+    val fuelColor = fuelContentColor(fuelTone, tokens)
+    val verticalGap = if (dense) 5.dp else 6.dp
+    val verticalPad = if (dense) 6.dp else 7.5.dp
 
     Column(
         modifier = Modifier
-            .width(IntrinsicSize.Max)
-            .padding(horizontal = 8.dp, vertical = 7.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+            .width(width)
+            .padding(horizontal = 9.dp, vertical = verticalPad),
+        verticalArrangement = Arrangement.spacedBy(verticalGap),
     ) {
+        // Line 1 (header, long-press toggles resize): Expand · Gear · Fuel · Temp · Close
         Row(
-            modifier = Modifier.pointerInput(Unit) {
-                detectTapGestures(
-                    onLongPress = {
-                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                        currentOnToggleResizeMode()
-                    },
-                )
-            },
+            modifier = Modifier
+                .fillMaxWidth()
+                .pointerInput(Unit) {
+                    detectTapGestures(
+                        onLongPress = {
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            currentOnToggleResizeMode()
+                        },
+                    )
+                },
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(7.dp),
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
         ) {
             Box(
                 modifier = Modifier
-                    .size(24.dp)
+                    .size(23.dp)
                     .clip(CircleShape)
                     .background(accent.copy(alpha = .14f))
                     .border(1.dp, accent.copy(alpha = .55f), CircleShape)
@@ -1094,100 +1245,70 @@ private fun CompactTelemetryContent(
                     imageVector = Icons.Rounded.KeyboardArrowDown,
                     contentDescription = stringResource(R.string.floating_hud_expand),
                     tint = Color.White,
-                    modifier = Modifier.size(16.dp),
+                    modifier = Modifier.size(15.dp),
                 )
-                val alertDotColor = when (alertLevel) {
-                    CompactAlertLevel.CRITICAL -> tokens.witnessAlert
-                    CompactAlertLevel.WARNING -> fuelContentColor(FuelSegmentTone.YELLOW, tokens)
-                    CompactAlertLevel.NONE -> null
-                }
-                if (alertDotColor != null) {
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .padding(2.dp)
-                            .size(5.5.dp)
-                            .clip(CircleShape)
-                            .background(alertDotColor),
-                    )
-                }
             }
 
-            GearBadge(gear = gear, width = 25.dp, height = 27.dp, fontSize = 15.sp)
-
-            Column(
-                modifier = Modifier.width(IntrinsicSize.Max),
-                verticalArrangement = Arrangement.spacedBy(3.5.dp),
+            Row(
+                modifier = Modifier.weight(1f),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceEvenly,
             ) {
+                GearBadge(gear = gear, width = 23.dp, height = 23.dp, fontSize = 13.5.sp)
+
                 Row(
-                    verticalAlignment = Alignment.Bottom,
+                    verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(3.dp),
                 ) {
+                    FuelPumpIcon(
+                        color = if (fuelTone == FuelSegmentTone.NORMAL) accent else fuelColor,
+                        modifier = Modifier.size(13.dp),
+                    )
                     Text(
-                        text = rpm.toString(),
-                        color = Color.White,
-                        fontSize = 15.sp,
-                        lineHeight = 15.sp,
+                        text = "${fuelLitres}L",
+                        color = fuelColor,
+                        fontSize = 13.sp,
+                        lineHeight = 13.sp,
                         fontWeight = FontWeight.Bold,
                         fontFamily = tokens.numberFamily,
                         style = TightTextStyle,
                         maxLines = 1,
                     )
-                    Text(
-                        text = "rpm",
-                        color = Color.White.copy(alpha = .58f),
-                        fontSize = 9.sp,
-                        lineHeight = 9.5.sp,
-                        fontWeight = FontWeight.Medium,
-                        fontFamily = tokens.labelFamily,
-                        style = TightTextStyle,
-                        maxLines = 1,
-                        modifier = Modifier.padding(bottom = 1.dp),
-                    )
-                    if (tempText != "—") {
-                        Spacer(Modifier.width(3.dp))
-                        Text(
-                            text = tempText,
-                            color = Color.White.copy(alpha = .82f),
-                            fontSize = 10.5.sp,
-                            lineHeight = 11.sp,
-                            fontWeight = FontWeight.Medium,
-                            fontFamily = tokens.labelFamily,
-                            style = TightTextStyle,
-                            maxLines = 1,
-                            modifier = Modifier.padding(bottom = 1.dp),
-                        )
-                    }
                 }
 
-                RpmSegmentBar(
-                    rpm = rpm,
-                    segments = COMPACT_RPM_SEGMENTS,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .widthIn(min = 76.dp)
-                        .height(3.dp),
+                Text(
+                    text = tempText,
+                    color = Color.White.copy(alpha = .90f),
+                    fontSize = 13.sp,
+                    lineHeight = 13.sp,
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = tokens.numberFamily,
+                    style = TightTextStyle,
+                    maxLines = 1,
                 )
             }
 
-            HudCloseButton(onClick = onClose)
+            HudCloseButton(onClick = onClose, size = 23.dp)
         }
 
-        if (resizeMode) {
-            HudResizeControlsBar(
-                scale = scale,
-                maxScale = maxScale,
-                onDecrease = { onStepScale(-FLOATING_HUD_SCALE_STEP) },
-                onReset = onResetScale,
-                onIncrease = { onStepScale(FLOATING_HUD_SCALE_STEP) },
-                onDone = onExitResizeMode,
-            )
-        }
+        HudDivider()
+
+        // Line 2: Vehicle witnesses (doors, seatbelt, parking brake, lights)
+        HudWitnessRow(
+            doors = doors,
+            seatbeltAlert = seatbeltAlert,
+            parkingBrake = parkingBrake,
+            lightsActive = lightsActive,
+            vehicleLights = vehicleLights,
+            dense = dense,
+        )
     }
 }
 
 @Composable
 private fun ExpandedTelemetryContent(
+    width: Dp,
+    height: Dp,
     rpm: Int,
     gear: String,
     outsideTemp: Double,
@@ -1203,14 +1324,8 @@ private fun ExpandedTelemetryContent(
     vehicleLights: VehicleLightsState,
     locale: Locale,
     dense: Boolean,
-    scale: Float,
-    maxScale: Float,
-    resizeMode: Boolean,
     onCollapse: () -> Unit,
     onToggleResizeMode: () -> Unit,
-    onExitResizeMode: () -> Unit,
-    onStepScale: (Float) -> Unit,
-    onResetScale: () -> Unit,
     onClose: () -> Unit,
 ) {
     val tokens = LocalHomeTokens.current
@@ -1274,7 +1389,8 @@ private fun ExpandedTelemetryContent(
 
     Column(
         modifier = Modifier
-            .width(206.dp)
+            .width(width)
+            .height(height)
             .padding(horizontal = horizontalPad, vertical = verticalPad),
         verticalArrangement = Arrangement.spacedBy(verticalGap),
     ) {
@@ -1371,23 +1487,19 @@ private fun ExpandedTelemetryContent(
             )
         }
 
-        if (resizeMode) {
-            HudResizeControlsBar(
-                scale = scale,
-                maxScale = maxScale,
-                onDecrease = { onStepScale(-FLOATING_HUD_SCALE_STEP) },
-                onReset = onResetScale,
-                onIncrease = { onStepScale(FLOATING_HUD_SCALE_STEP) },
-                onDone = onExitResizeMode,
-            )
-        }
-
         HudDivider()
 
         // 3x2 Trip & Vehicle telemetry grid (all 6 A5 Cockpit value blocks)
-        Column(verticalArrangement = Arrangement.spacedBy(gridGap)) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f),
+            verticalArrangement = Arrangement.spacedBy(gridGap),
+        ) {
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
                 horizontalArrangement = Arrangement.spacedBy(5.dp),
             ) {
                 HudMetricTile(
@@ -1395,18 +1507,24 @@ private fun ExpandedTelemetryContent(
                     value = consumptionReading?.value ?: "—",
                     warning = consumptionReading?.warning == true,
                     dense = dense,
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight(),
                 )
                 HudMetricTile(
                     item = FooterBlockItem.RANGE,
                     value = rangeReading?.value ?: "—",
                     warning = rangeReading?.warning == true,
                     dense = dense,
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight(),
                 )
             }
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
                 horizontalArrangement = Arrangement.spacedBy(5.dp),
             ) {
                 HudMetricTile(
@@ -1414,18 +1532,24 @@ private fun ExpandedTelemetryContent(
                     value = timeReading?.value ?: "—",
                     warning = timeReading?.warning == true,
                     dense = dense,
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight(),
                 )
                 HudMetricTile(
                     item = FooterBlockItem.TRIP,
                     value = tripReading?.value ?: "—",
                     warning = tripReading?.warning == true,
                     dense = dense,
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight(),
                 )
             }
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
                 horizontalArrangement = Arrangement.spacedBy(5.dp),
             ) {
                 HudMetricTile(
@@ -1433,14 +1557,18 @@ private fun ExpandedTelemetryContent(
                     value = partialReading?.value ?: "—",
                     warning = partialReading?.warning == true,
                     dense = dense,
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight(),
                 )
                 HudMetricTile(
                     item = FooterBlockItem.ODOMETER,
                     value = odometerReading?.value ?: "—",
                     warning = odometerReading?.warning == true,
                     dense = dense,
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight(),
                 )
             }
         }
@@ -1451,155 +1579,134 @@ private fun ExpandedTelemetryContent(
         HudDivider()
 
         // Vehicle witnesses (doors, seatbelt, parking brake, lights)
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 3.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            val scale = if (dense) 0.48f else 0.54f
-            DoorStatusWitness(doors = doors, scale = scale)
-            StatusWitness(active = seatbeltAlert, type = WitnessType.Seatbelt, scale = scale)
-            StatusWitness(active = parkingBrake, type = WitnessType.Parking, scale = scale)
-            LightsStatusWitness(
-                lights = vehicleLights,
-                fallbackActive = lightsActive,
-                scale = scale,
-            )
-        }
+        HudWitnessRow(
+            doors = doors,
+            seatbeltAlert = seatbeltAlert,
+            parkingBrake = parkingBrake,
+            lightsActive = lightsActive,
+            vehicleLights = vehicleLights,
+            dense = dense,
+        )
     }
 }
 
 @Composable
-private fun HudResizeControlsBar(
-    scale: Float,
-    maxScale: Float,
-    onDecrease: () -> Unit,
-    onReset: () -> Unit,
-    onIncrease: () -> Unit,
-    onDone: () -> Unit,
+private fun HudWitnessRow(
+    doors: DoorStatus,
+    seatbeltAlert: Boolean,
+    parkingBrake: Boolean,
+    lightsActive: Boolean,
+    vehicleLights: VehicleLightsState,
+    dense: Boolean,
 ) {
-    val tokens = LocalHomeTokens.current
-    val accent = tokens.accent
-    val canDecrease = scale > FLOATING_HUD_MIN_SCALE + 0.005f
-    val canIncrease = scale < maxScale - 0.005f
-    val percentText = "${(scale * 100f).roundToInt()}%"
-    val smallerDesc = stringResource(R.string.floating_hud_resize_smaller)
-    val resetDesc = stringResource(R.string.floating_hud_resize_reset)
-
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(8.dp))
-            .background(accent.copy(alpha = .11f))
-            .border(1.dp, accent.copy(alpha = .40f), RoundedCornerShape(8.dp))
-            .padding(horizontal = 5.dp, vertical = 3.5.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            .padding(horizontal = 3.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(
-            modifier = Modifier
-                .size(21.dp)
-                .clip(CircleShape)
-                .background(Color.White.copy(alpha = if (canDecrease) .12f else .04f))
-                .border(
-                    width = 1.dp,
-                    color = Color.White.copy(alpha = if (canDecrease) .30f else .10f),
-                    shape = CircleShape,
-                )
-                .semantics { contentDescription = smallerDesc }
-                .clickable(enabled = canDecrease, role = Role.Button, onClick = onDecrease),
-            contentAlignment = Alignment.Center,
-        ) {
-            Box(
-                modifier = Modifier
-                    .width(9.dp)
-                    .height(1.8.dp)
-                    .clip(CircleShape)
-                    .background(Color.White.copy(alpha = if (canDecrease) .92f else .30f)),
-            )
-        }
-
-        Box(
-            modifier = Modifier
-                .clip(RoundedCornerShape(5.dp))
-                .clickable(role = Role.Button, onClick = onReset)
-                .semantics { contentDescription = resetDesc }
-                .padding(horizontal = 5.dp, vertical = 2.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                text = percentText,
-                color = Color.White,
-                fontSize = 10.5.sp,
-                lineHeight = 11.sp,
-                fontWeight = FontWeight.Bold,
-                fontFamily = tokens.numberFamily,
-                style = TightTextStyle,
-                textAlign = TextAlign.Center,
-                maxLines = 1,
-            )
-        }
-
-        Box(
-            modifier = Modifier
-                .size(21.dp)
-                .clip(CircleShape)
-                .background(Color.White.copy(alpha = if (canIncrease) .12f else .04f))
-                .border(
-                    width = 1.dp,
-                    color = Color.White.copy(alpha = if (canIncrease) .30f else .10f),
-                    shape = CircleShape,
-                )
-                .clickable(enabled = canIncrease, role = Role.Button, onClick = onIncrease),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.Add,
-                contentDescription = stringResource(R.string.floating_hud_resize_larger),
-                tint = Color.White.copy(alpha = if (canIncrease) .92f else .30f),
-                modifier = Modifier.size(13.dp),
-            )
-        }
-
-        Box(
-            modifier = Modifier
-                .size(21.dp)
-                .clip(CircleShape)
-                .background(accent.copy(alpha = .24f))
-                .border(1.dp, accent.copy(alpha = .78f), CircleShape)
-                .clickable(role = Role.Button, onClick = onDone),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.Check,
-                contentDescription = stringResource(R.string.floating_hud_resize_done),
-                tint = Color.White,
-                modifier = Modifier.size(13.dp),
-            )
-        }
+        val scale = if (dense) 0.48f else 0.54f
+        DoorStatusWitness(doors = doors, scale = scale)
+        StatusWitness(active = seatbeltAlert, type = WitnessType.Seatbelt, scale = scale)
+        StatusWitness(active = parkingBrake, type = WitnessType.Parking, scale = scale)
+        LightsStatusWitness(
+            lights = vehicleLights,
+            fallbackActive = lightsActive,
+            scale = scale,
+        )
     }
 }
 
 @Composable
-private fun HudCornerResizeGrip(
+private fun HudResizeFrameOverlay(
     color: Color,
+    allowVertical: Boolean,
     modifier: Modifier = Modifier,
 ) {
     Canvas(modifier = modifier) {
         val stroke = 2.6.dp.toPx()
-        val inset = stroke * 0.5f
-        val diameter = (size.minDimension - stroke).coerceAtLeast(1f)
-        drawArc(
+        val inset = 2.5.dp.toPx()
+        val edgeBarLen = 18.dp.toPx().coerceAtMost(size.minDimension * 0.28f)
+        val halfBar = edgeBarLen * 0.5f
+
+        // Left & right mid-edge grip bars (always resizable horizontally)
+        drawLine(
             color = color,
-            startAngle = 90f,
-            sweepAngle = 90f,
-            useCenter = false,
-            topLeft = Offset(inset, size.height - diameter - inset),
-            size = Size(diameter, diameter),
-            style = Stroke(width = stroke, cap = StrokeCap.Round),
+            start = Offset(inset, size.height * 0.5f - halfBar),
+            end = Offset(inset, size.height * 0.5f + halfBar),
+            strokeWidth = stroke,
+            cap = StrokeCap.Round,
         )
+        drawLine(
+            color = color,
+            start = Offset(size.width - inset, size.height * 0.5f - halfBar),
+            end = Offset(size.width - inset, size.height * 0.5f + halfBar),
+            strokeWidth = stroke,
+            cap = StrokeCap.Round,
+        )
+
+        if (allowVertical) {
+            // Top & bottom mid-edge grip bars
+            drawLine(
+                color = color,
+                start = Offset(size.width * 0.5f - halfBar, inset),
+                end = Offset(size.width * 0.5f + halfBar, inset),
+                strokeWidth = stroke,
+                cap = StrokeCap.Round,
+            )
+            drawLine(
+                color = color,
+                start = Offset(size.width * 0.5f - halfBar, size.height - inset),
+                end = Offset(size.width * 0.5f + halfBar, size.height - inset),
+                strokeWidth = stroke,
+                cap = StrokeCap.Round,
+            )
+
+            // 4 curved corner arcs hugging the 16.dp card radius
+            val arcDiameter = 27.dp.toPx().coerceAtMost(size.minDimension * 0.35f)
+            val arcStyle = Stroke(width = stroke, cap = StrokeCap.Round)
+            // Bottom-left
+            drawArc(
+                color = color,
+                startAngle = 90f,
+                sweepAngle = 90f,
+                useCenter = false,
+                topLeft = Offset(inset, size.height - arcDiameter - inset),
+                size = Size(arcDiameter, arcDiameter),
+                style = arcStyle,
+            )
+            // Bottom-right
+            drawArc(
+                color = color,
+                startAngle = 0f,
+                sweepAngle = 90f,
+                useCenter = false,
+                topLeft = Offset(size.width - arcDiameter - inset, size.height - arcDiameter - inset),
+                size = Size(arcDiameter, arcDiameter),
+                style = arcStyle,
+            )
+            // Top-left
+            drawArc(
+                color = color,
+                startAngle = 180f,
+                sweepAngle = 90f,
+                useCenter = false,
+                topLeft = Offset(inset, inset),
+                size = Size(arcDiameter, arcDiameter),
+                style = arcStyle,
+            )
+            // Top-right
+            drawArc(
+                color = color,
+                startAngle = 270f,
+                sweepAngle = 90f,
+                useCenter = false,
+                topLeft = Offset(size.width - arcDiameter - inset, inset),
+                size = Size(arcDiameter, arcDiameter),
+                style = arcStyle,
+            )
+        }
     }
 }
 
@@ -1703,7 +1810,7 @@ private fun HudMetricTile(
             .background(Color.White.copy(alpha = .045f))
             .padding(horizontal = 4.dp, vertical = if (dense) 3.dp else 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(2.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,

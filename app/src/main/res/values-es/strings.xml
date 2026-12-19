@@ -145,10 +145,6 @@
     <string name="floating_hud_expand">Extender HUD</string>
     <string name="floating_hud_collapse">Compactar HUD</string>
     <string name="floating_hud_close">Cerrar HUD</string>
-    <string name="floating_hud_resize_smaller">Reducir tamaño del HUD</string>
-    <string name="floating_hud_resize_larger">Aumentar tamaño del HUD</string>
-    <string name="floating_hud_resize_reset">Restablecer tamaño del HUD</string>
-    <string name="floating_hud_resize_done">Finalizar redimensión del HUD</string>
     <string name="map_automatic">Automático</string>
     <string name="map_light">Claro</string>
     <string name="map_dark">Oscuro</string>

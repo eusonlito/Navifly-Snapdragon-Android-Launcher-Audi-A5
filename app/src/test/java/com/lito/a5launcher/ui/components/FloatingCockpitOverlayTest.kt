@@ -1,6 +1,5 @@
 package com.lito.a5launcher.ui.components
 
-import com.lito.a5launcher.model.DoorStatus
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -104,131 +103,159 @@ class FloatingCockpitOverlayTest {
     }
 
     @Test
-    fun resolvesCompactAlertSeverityForIndicatorDot() {
+    fun clampsFloatingHudSizeWithinMinAndDisplayBounds() {
+        val minClamped = clampFloatingHudSizeDp(
+            widthDp = 80f,
+            heightDp = 90f,
+            maxWidthDp = 700f,
+            maxHeightDp = 420f,
+        )
+        assertEquals(FLOATING_HUD_MIN_WIDTH_DP, minClamped.widthDp, 0.001f)
+        assertEquals(FLOATING_HUD_MIN_HEIGHT_DP, minClamped.heightDp, 0.001f)
+
+        val maxClamped = clampFloatingHudSizeDp(
+            widthDp = 999f,
+            heightDp = 999f,
+            maxWidthDp = 620f,
+            maxHeightDp = 410f,
+        )
+        assertEquals(620f, maxClamped.widthDp, 0.001f)
+        assertEquals(410f, maxClamped.heightDp, 0.001f)
+
+        val nanFallback = clampFloatingHudSizeDp(
+            widthDp = Float.NaN,
+            heightDp = Float.POSITIVE_INFINITY,
+            maxWidthDp = 620f,
+            maxHeightDp = 410f,
+        )
+        assertEquals(FLOATING_HUD_DEFAULT_WIDTH_DP, nanFallback.widthDp, 0.001f)
+        assertEquals(FLOATING_HUD_DEFAULT_HEIGHT_DP, nanFallback.heightDp, 0.001f)
+    }
+
+    @Test
+    fun computesProportionalContentScaleWithoutOverflowingNarrowAxis() {
         assertEquals(
-            CompactAlertLevel.NONE,
-            resolveCompactAlertLevel(
-                doors = DoorStatus(),
-                seatbeltAlert = false,
-                parkingBrake = false,
-                fuelLitres = 35,
-            ),
+            1.0f,
+            computeHudContentScale(FLOATING_HUD_DEFAULT_WIDTH_DP, FLOATING_HUD_DEFAULT_HEIGHT_DP),
+            0.001f,
         )
         assertEquals(
-            CompactAlertLevel.WARNING,
-            resolveCompactAlertLevel(
-                doors = DoorStatus(),
-                seatbeltAlert = false,
-                parkingBrake = false,
-                fuelLitres = 22,
+            1.5f,
+            computeHudContentScale(
+                FLOATING_HUD_DEFAULT_WIDTH_DP * 1.5f,
+                FLOATING_HUD_DEFAULT_HEIGHT_DP * 1.5f,
             ),
+            0.001f,
         )
+        // Stretched wider only: content scale stays bounded by height so vertical layout never clips.
         assertEquals(
-            CompactAlertLevel.CRITICAL,
-            resolveCompactAlertLevel(
-                doors = DoorStatus(driverOpen = true),
-                seatbeltAlert = false,
-                parkingBrake = false,
-                fuelLitres = 35,
+            1.0f,
+            computeHudContentScale(
+                FLOATING_HUD_DEFAULT_WIDTH_DP * 1.7f,
+                FLOATING_HUD_DEFAULT_HEIGHT_DP,
             ),
-        )
-        assertEquals(
-            CompactAlertLevel.CRITICAL,
-            resolveCompactAlertLevel(
-                doors = DoorStatus(),
-                seatbeltAlert = true,
-                parkingBrake = false,
-                fuelLitres = 35,
-            ),
-        )
-        assertEquals(
-            CompactAlertLevel.CRITICAL,
-            resolveCompactAlertLevel(
-                doors = DoorStatus(),
-                seatbeltAlert = false,
-                parkingBrake = true,
-                fuelLitres = 35,
-            ),
-        )
-        assertEquals(
-            CompactAlertLevel.CRITICAL,
-            resolveCompactAlertLevel(
-                doors = DoorStatus(),
-                seatbeltAlert = false,
-                parkingBrake = false,
-                fuelLitres = 4,
-            ),
+            0.001f,
         )
     }
 
     @Test
-    fun clampsAndStepsFloatingHudScaleWithinConfiguredBounds() {
-        assertEquals(FLOATING_HUD_MIN_SCALE, clampFloatingHudScale(0.25f), 0.0001f)
-        assertEquals(FLOATING_HUD_MAX_SCALE, clampFloatingHudScale(2.50f), 0.0001f)
-        assertEquals(
-            FLOATING_HUD_DENSE_MAX_SCALE,
-            clampFloatingHudScale(1.90f, maxScale = FLOATING_HUD_DENSE_MAX_SCALE),
-            0.0001f,
+    fun detectsResizeEdgesForExpandedAndCompactHud() {
+        val bottomLeft = detectHudResizeEdges(
+            localX = 12f,
+            localY = 390f,
+            viewWidth = 400,
+            viewHeight = 400,
+            edgeHitPx = 56f,
+            allowVertical = true,
         )
-        assertEquals(FLOATING_HUD_DEFAULT_SCALE, clampFloatingHudScale(Float.NaN), 0.0001f)
-        assertEquals(1.23f, clampFloatingHudScale(1.234f), 0.0001f)
+        assertTrue(bottomLeft.left)
+        assertTrue(bottomLeft.bottom)
+        assertFalse(bottomLeft.right)
+        assertFalse(bottomLeft.top)
 
-        assertEquals(
-            1.10f,
-            stepFloatingHudScale(FLOATING_HUD_DEFAULT_SCALE, FLOATING_HUD_SCALE_STEP),
-            0.0001f,
+        val center = detectHudResizeEdges(
+            localX = 200f,
+            localY = 200f,
+            viewWidth = 400,
+            viewHeight = 400,
+            edgeHitPx = 56f,
+            allowVertical = true,
         )
-        assertEquals(
-            0.90f,
-            stepFloatingHudScale(FLOATING_HUD_DEFAULT_SCALE, -FLOATING_HUD_SCALE_STEP),
-            0.0001f,
+        assertFalse(center.any)
+
+        val compactBottomLeft = detectHudResizeEdges(
+            localX = 12f,
+            localY = 140f,
+            viewWidth = 400,
+            viewHeight = 150,
+            edgeHitPx = 56f,
+            allowVertical = false,
         )
-        assertEquals(
-            FLOATING_HUD_MAX_SCALE,
-            stepFloatingHudScale(FLOATING_HUD_MAX_SCALE, FLOATING_HUD_SCALE_STEP),
-            0.0001f,
-        )
+        assertTrue(compactBottomLeft.left)
+        assertFalse(compactBottomLeft.bottom)
+        assertFalse(compactBottomLeft.top)
     }
 
     @Test
-    fun computesDraggedHudScaleFromBottomLeftCornerMotion() {
-        val enlarged = computeDraggedHudScale(
-            startScale = 1.00f,
-            startWidthPx = 400,
-            startHeightPx = 400,
-            deltaX = -100f,
-            deltaY = 100f,
+    fun computesIndependentFreeWidthAndHeightResizeFromEdgesAndCorners() {
+        // Bottom-left corner: width grows leftward independently of height growing downward.
+        val corner = computeFreeResizeDrag(
+            edges = HudResizeEdges(left = true, bottom = true),
+            startWidthPx = 412,
+            startHeightPx = 456,
+            startRightInset = 28,
+            startTopInset = 108,
+            deltaX = -120f,
+            deltaY = 60f,
+            minWidthPx = 352,
+            minHeightPx = 380,
+            screenWidth = 2400,
+            screenHeight = 896,
+            marginPx = 16,
         )
-        assertEquals(1.25f, enlarged, 0.0001f)
+        assertEquals(532, corner.widthPx)
+        assertEquals(516, corner.heightPx)
+        assertEquals(28, corner.rightInset)
+        assertEquals(108, corner.topInset)
 
-        val shrunk = computeDraggedHudScale(
-            startScale = 1.20f,
-            startWidthPx = 480,
-            startHeightPx = 480,
-            deltaX = 96f,
-            deltaY = -96f,
+        // Right edge: left edge stays anchored while rightInset shrinks as width grows.
+        val rightEdge = computeFreeResizeDrag(
+            edges = HudResizeEdges(right = true),
+            startWidthPx = 412,
+            startHeightPx = 456,
+            startRightInset = 200,
+            startTopInset = 108,
+            deltaX = 80f,
+            deltaY = 50f,
+            minWidthPx = 352,
+            minHeightPx = 380,
+            screenWidth = 2400,
+            screenHeight = 896,
+            marginPx = 16,
         )
-        assertEquals(0.96f, shrunk, 0.0001f)
+        assertEquals(492, rightEdge.widthPx)
+        assertEquals(456, rightEdge.heightPx)
+        assertEquals(120, rightEdge.rightInset)
+        assertEquals(108, rightEdge.topInset)
 
-        val clampedMax = computeDraggedHudScale(
-            startScale = 1.40f,
-            startWidthPx = 400,
-            startHeightPx = 400,
-            deltaX = -400f,
-            deltaY = 400f,
+        // Top edge: bottom edge stays anchored while topInset shrinks as height grows upward.
+        val topEdge = computeFreeResizeDrag(
+            edges = HudResizeEdges(top = true),
+            startWidthPx = 412,
+            startHeightPx = 456,
+            startRightInset = 28,
+            startTopInset = 200,
+            deltaX = 40f,
+            deltaY = -70f,
+            minWidthPx = 352,
+            minHeightPx = 380,
+            screenWidth = 2400,
+            screenHeight = 896,
+            marginPx = 16,
         )
-        assertEquals(FLOATING_HUD_MAX_SCALE, clampedMax, 0.0001f)
-
-        assertEquals(
-            1.10f,
-            computeDraggedHudScale(
-                startScale = 1.10f,
-                startWidthPx = 0,
-                startHeightPx = 400,
-                deltaX = -50f,
-                deltaY = 50f,
-            ),
-            0.0001f,
-        )
+        assertEquals(412, topEdge.widthPx)
+        assertEquals(526, topEdge.heightPx)
+        assertEquals(28, topEdge.rightInset)
+        assertEquals(130, topEdge.topInset)
     }
 }
