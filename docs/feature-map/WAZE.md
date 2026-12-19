@@ -7,7 +7,7 @@ Cuando A5 pasa a segundo plano y tiene el permiso estándar *Mostrar sobre otras
 `FloatingCockpitOverlayController` superpone en el corredor derecho libre (debajo de la barra
 superior permanente de Navifly y por encima de la barra inferior/botón de reporte de Waze)
 un panel arrastrable con modo **Extendido** y **Compacto** (marcha, RPM con barra segmentada,
-temperatura exterior, consumo, autonomía, viaje, parcial, nivel de combustible y testigos,
+temperatura exterior, consumo, autonomía, tiempo, viaje, parcial, odómetro, nivel de combustible y testigos,
 sin duplicar botón Home ni velocidad), además de mostrar los paneles flotantes de
 Climatización y Sensores de aparcamiento (PDC) encima del navegador al activarse.
 

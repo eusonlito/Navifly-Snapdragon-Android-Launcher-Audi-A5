@@ -848,6 +848,7 @@ class TelemetryService : Service() {
             outsideTempFlow = outsideTempFlow,
             fuelFlow = fuelFlow,
             rangeFlow = rangeFlow,
+            mileageFlow = mileageFlow,
             tripStatisticsFlow = tripStatisticsFlow,
             partialStatisticsFlow = partialStatisticsFlow,
             doorStatusFlow = doorStatusFlow,

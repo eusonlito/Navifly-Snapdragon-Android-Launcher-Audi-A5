@@ -11,8 +11,6 @@ import android.view.WindowManager
 import androidx.activity.OnBackPressedDispatcher
 import androidx.activity.OnBackPressedDispatcherOwner
 import androidx.activity.setViewTreeOnBackPressedDispatcherOwner
-import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -117,7 +115,7 @@ private const val UNSET_POSITION = Int.MIN_VALUE
 private const val COMPACT_RPM_SEGMENTS = 14
 private const val EXPANDED_RPM_SEGMENTS = 20
 private const val HUD_FUEL_SEGMENTS = 12
-private const val DEFAULT_TOP_MARGIN_DP = 58f
+private const val DEFAULT_TOP_MARGIN_DP = 54f
 private const val DEFAULT_RIGHT_MARGIN_DP = 14f
 
 internal enum class FloatingModalKind {
@@ -199,6 +197,7 @@ internal class FloatingCockpitOverlayController(
     private val outsideTempFlow: StateFlow<Double>,
     private val fuelFlow: StateFlow<Int>,
     private val rangeFlow: StateFlow<Int>,
+    private val mileageFlow: StateFlow<Int>,
     private val tripStatisticsFlow: StateFlow<JourneyStatisticsSnapshot>,
     private val partialStatisticsFlow: StateFlow<JourneyStatisticsSnapshot>,
     private val doorStatusFlow: StateFlow<DoorStatus>,
@@ -298,8 +297,8 @@ internal class FloatingCockpitOverlayController(
         val density = context.resources.displayMetrics.density
         val defaultRightInsetPx = (DEFAULT_RIGHT_MARGIN_DP * density).roundToInt()
         val defaultTopInsetPx = (DEFAULT_TOP_MARGIN_DP * density).roundToInt()
-        val estimatedWidthPx = (232f * density).roundToInt()
-        val estimatedHeightPx = (220f * density).roundToInt()
+        val estimatedWidthPx = (252f * density).roundToInt()
+        val estimatedHeightPx = (232f * density).roundToInt()
 
         val savedRight = prefs.getInt(FLOATING_HUD_RIGHT_INSET_KEY, UNSET_POSITION)
         val savedTop = prefs.getInt(FLOATING_HUD_TOP_INSET_KEY, UNSET_POSITION)
@@ -347,6 +346,7 @@ internal class FloatingCockpitOverlayController(
                 val outsideTemp by outsideTempFlow.collectAsState()
                 val fuel by fuelFlow.collectAsState()
                 val range by rangeFlow.collectAsState()
+                val mileage by mileageFlow.collectAsState()
                 val trip by tripStatisticsFlow.collectAsState()
                 val partial by partialStatisticsFlow.collectAsState()
                 val doors by doorStatusFlow.collectAsState()
@@ -363,6 +363,7 @@ internal class FloatingCockpitOverlayController(
                     outsideTemp = outsideTemp,
                     fuelLitres = fuel,
                     rangeKm = range,
+                    mileageKm = mileage,
                     trip = trip,
                     partial = partial,
                     doors = doors,
@@ -599,6 +600,7 @@ private fun FloatingRightTelemetryDock(
     outsideTemp: Double,
     fuelLitres: Int,
     rangeKm: Int,
+    mileageKm: Int,
     trip: JourneyStatisticsSnapshot,
     partial: JourneyStatisticsSnapshot,
     doors: DoorStatus,
@@ -643,8 +645,7 @@ private fun FloatingRightTelemetryDock(
                     change.consume()
                     onDrag(dragAmount.x, dragAmount.y)
                 }
-            }
-            .animateContentSize(animationSpec = tween(180)),
+            },
     ) {
         if (expanded) {
             ExpandedTelemetryContent(
@@ -653,6 +654,7 @@ private fun FloatingRightTelemetryDock(
                 outsideTemp = outsideTemp,
                 fuelLitres = fuelLitres,
                 rangeKm = rangeKm,
+                mileageKm = mileageKm,
                 trip = trip,
                 partial = partial,
                 doors = doors,
@@ -793,6 +795,7 @@ private fun ExpandedTelemetryContent(
     outsideTemp: Double,
     fuelLitres: Int,
     rangeKm: Int,
+    mileageKm: Int,
     trip: JourneyStatisticsSnapshot,
     partial: JourneyStatisticsSnapshot,
     doors: DoorStatus,
@@ -807,16 +810,17 @@ private fun ExpandedTelemetryContent(
     val tokens = LocalHomeTokens.current
     val accent = tokens.accent
     val tempText = formatOutsideTemperature(outsideTemp, locale)
-    val verticalGap = if (dense) 5.dp else 7.dp
-    val horizontalPad = 12.dp
-    val verticalPad = if (dense) 8.dp else 10.dp
+    val verticalGap = if (dense) 4.dp else 5.5.dp
+    val gridGap = if (dense) 4.dp else 5.dp
+    val horizontalPad = 11.dp
+    val verticalPad = if (dense) 6.dp else 8.dp
 
     val consumptionReading = blockReading(
         FooterBlockItem.CONSUMPTION,
         trip,
         partial,
         rangeKm,
-        mileage = 0,
+        mileage = mileageKm,
         locale = locale,
     )
     val rangeReading = blockReading(
@@ -824,7 +828,15 @@ private fun ExpandedTelemetryContent(
         trip,
         partial,
         rangeKm,
-        mileage = 0,
+        mileage = mileageKm,
+        locale = locale,
+    )
+    val timeReading = blockReading(
+        FooterBlockItem.TIME,
+        trip,
+        partial,
+        rangeKm,
+        mileage = mileageKm,
         locale = locale,
     )
     val tripReading = blockReading(
@@ -832,7 +844,7 @@ private fun ExpandedTelemetryContent(
         trip,
         partial,
         rangeKm,
-        mileage = 0,
+        mileage = mileageKm,
         locale = locale,
     )
     val partialReading = blockReading(
@@ -840,13 +852,21 @@ private fun ExpandedTelemetryContent(
         trip,
         partial,
         rangeKm,
-        mileage = 0,
+        mileage = mileageKm,
+        locale = locale,
+    )
+    val odometerReading = blockReading(
+        FooterBlockItem.ODOMETER,
+        trip,
+        partial,
+        rangeKm,
+        mileage = mileageKm,
         locale = locale,
     )
 
     Column(
         modifier = Modifier
-            .width(236.dp)
+            .width(252.dp)
             .padding(horizontal = horizontalPad, vertical = verticalPad),
         verticalArrangement = Arrangement.spacedBy(verticalGap),
     ) {
@@ -854,9 +874,9 @@ private fun ExpandedTelemetryContent(
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(7.dp),
         ) {
-            GearBadge(gear = gear, width = 30.dp, height = 32.dp, fontSize = 18.sp)
+            GearBadge(gear = gear, width = 28.dp, height = 29.dp, fontSize = 17.sp)
 
             Row(
                 verticalAlignment = Alignment.Bottom,
@@ -865,8 +885,8 @@ private fun ExpandedTelemetryContent(
                 Text(
                     text = rpm.toString(),
                     color = Color.White,
-                    fontSize = 21.sp,
-                    lineHeight = 21.sp,
+                    fontSize = 19.sp,
+                    lineHeight = 19.sp,
                     fontWeight = FontWeight.Bold,
                     fontFamily = tokens.numberFamily,
                     style = TightTextStyle,
@@ -875,13 +895,13 @@ private fun ExpandedTelemetryContent(
                 Text(
                     text = "rpm",
                     color = Color.White.copy(alpha = .58f),
-                    fontSize = 10.sp,
+                    fontSize = 9.5.sp,
                     lineHeight = 10.sp,
                     fontWeight = FontWeight.Medium,
                     fontFamily = tokens.labelFamily,
                     style = TightTextStyle,
                     maxLines = 1,
-                    modifier = Modifier.padding(bottom = 2.dp),
+                    modifier = Modifier.padding(bottom = 1.5.dp),
                 )
             }
 
@@ -891,8 +911,8 @@ private fun ExpandedTelemetryContent(
                 Text(
                     text = tempText,
                     color = Color.White.copy(alpha = .85f),
-                    fontSize = 12.5.sp,
-                    lineHeight = 13.sp,
+                    fontSize = 12.sp,
+                    lineHeight = 12.sp,
                     fontWeight = FontWeight.Medium,
                     fontFamily = tokens.labelFamily,
                     style = TightTextStyle,
@@ -902,7 +922,7 @@ private fun ExpandedTelemetryContent(
 
             Box(
                 modifier = Modifier
-                    .size(28.dp)
+                    .size(26.dp)
                     .clip(CircleShape)
                     .background(accent.copy(alpha = .14f))
                     .border(1.dp, accent.copy(alpha = .55f), CircleShape)
@@ -913,7 +933,7 @@ private fun ExpandedTelemetryContent(
                     imageVector = Icons.Rounded.KeyboardArrowUp,
                     contentDescription = stringResource(R.string.floating_hud_collapse),
                     tint = Color.White,
-                    modifier = Modifier.size(18.dp),
+                    modifier = Modifier.size(17.dp),
                 )
             }
         }
@@ -924,45 +944,70 @@ private fun ExpandedTelemetryContent(
             segments = EXPANDED_RPM_SEGMENTS,
             modifier = Modifier
                 .fillMaxWidth()
-                .height(4.5.dp),
+                .height(4.dp),
         )
 
         HudDivider()
 
-        // 2x2 Trip & Fuel Economy grid (vehicle metrics Waze doesn't provide)
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            HudMetricTile(
-                item = FooterBlockItem.CONSUMPTION,
-                value = consumptionReading?.value ?: "—",
-                warning = consumptionReading?.warning == true,
-                modifier = Modifier.weight(1f),
-            )
-            HudMetricTile(
-                item = FooterBlockItem.RANGE,
-                value = rangeReading?.value ?: "—",
-                warning = rangeReading?.warning == true,
-                modifier = Modifier.weight(1f),
-            )
-        }
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            HudMetricTile(
-                item = FooterBlockItem.TRIP,
-                value = tripReading?.value ?: "—",
-                warning = tripReading?.warning == true,
-                modifier = Modifier.weight(1f),
-            )
-            HudMetricTile(
-                item = FooterBlockItem.REFUEL_DISTANCE,
-                value = partialReading?.value ?: "—",
-                warning = partialReading?.warning == true,
-                modifier = Modifier.weight(1f),
-            )
+        // 3x2 Trip & Vehicle telemetry grid (all 6 A5 Cockpit value blocks)
+        Column(verticalArrangement = Arrangement.spacedBy(gridGap)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                HudMetricTile(
+                    item = FooterBlockItem.CONSUMPTION,
+                    value = consumptionReading?.value ?: "—",
+                    warning = consumptionReading?.warning == true,
+                    dense = dense,
+                    modifier = Modifier.weight(1f),
+                )
+                HudMetricTile(
+                    item = FooterBlockItem.RANGE,
+                    value = rangeReading?.value ?: "—",
+                    warning = rangeReading?.warning == true,
+                    dense = dense,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                HudMetricTile(
+                    item = FooterBlockItem.TIME,
+                    value = timeReading?.value ?: "—",
+                    warning = timeReading?.warning == true,
+                    dense = dense,
+                    modifier = Modifier.weight(1f),
+                )
+                HudMetricTile(
+                    item = FooterBlockItem.TRIP,
+                    value = tripReading?.value ?: "—",
+                    warning = tripReading?.warning == true,
+                    dense = dense,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                HudMetricTile(
+                    item = FooterBlockItem.REFUEL_DISTANCE,
+                    value = partialReading?.value ?: "—",
+                    warning = partialReading?.warning == true,
+                    dense = dense,
+                    modifier = Modifier.weight(1f),
+                )
+                HudMetricTile(
+                    item = FooterBlockItem.ODOMETER,
+                    value = odometerReading?.value ?: "—",
+                    warning = odometerReading?.warning == true,
+                    dense = dense,
+                    modifier = Modifier.weight(1f),
+                )
+            }
         }
 
         // Fuel level segmented bar + litres
@@ -978,7 +1023,7 @@ private fun ExpandedTelemetryContent(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            val scale = if (dense) 0.56f else 0.62f
+            val scale = if (dense) 0.50f else 0.56f
             DoorStatusWitness(doors = doors, scale = scale)
             StatusWitness(active = seatbeltAlert, type = WitnessType.Seatbelt, scale = scale)
             StatusWitness(active = parkingBrake, type = WitnessType.Parking, scale = scale)
@@ -1057,25 +1102,26 @@ private fun HudMetricTile(
     item: FooterBlockItem,
     value: String,
     warning: Boolean,
+    dense: Boolean,
     modifier: Modifier = Modifier,
 ) {
     val tokens = LocalHomeTokens.current
     val label = stringResource(blockLabelRes(item)).uppercase(LocalConfiguration.current.locales[0])
     Row(
         modifier = modifier
-            .clip(RoundedCornerShape(8.dp))
+            .clip(RoundedCornerShape(7.dp))
             .background(Color.White.copy(alpha = .045f))
-            .padding(horizontal = 7.dp, vertical = 5.dp),
+            .padding(horizontal = 6.dp, vertical = if (dense) 3.dp else 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(5.dp),
     ) {
-        BlockIcon(item, tokens.accent, Modifier.size(12.dp))
+        BlockIcon(item, tokens.accent, Modifier.size(11.dp))
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
             Text(
                 text = label,
                 color = Color.White.copy(alpha = .56f),
-                fontSize = 8.sp,
-                lineHeight = 8.5.sp,
+                fontSize = 7.5.sp,
+                lineHeight = 8.sp,
                 fontWeight = FontWeight.SemiBold,
                 fontFamily = tokens.labelFamily,
                 style = TightTextStyle,
@@ -1085,8 +1131,8 @@ private fun HudMetricTile(
             Text(
                 text = value,
                 color = if (warning) tokens.warning else Color.White,
-                fontSize = 15.sp,
-                lineHeight = 15.5.sp,
+                fontSize = if (dense) 12.5.sp else 13.5.sp,
+                lineHeight = if (dense) 13.sp else 14.sp,
                 fontWeight = FontWeight.Bold,
                 fontFamily = tokens.numberFamily,
                 style = TightTextStyle,
