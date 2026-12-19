@@ -71,9 +71,11 @@ Do not install this build expecting compatibility with:
 - Reorderable top actions and trip blocks using a long press; each theme keeps
   its own block order.
 - Application launcher, app switcher, settings and original Audi MMI access.
+- Integrated Audi Virtual Cockpit **Climate** and **Parking Radar (PDC)** overlays replacing the map area when adjusting A/C or engaging reverse, plus floating overlays when navigating in external apps.
+- Expandable/compactable right-side **Navigation HUD Overlay** (`SYSTEM_ALERT_WINDOW`) showing gear, RPM bar, outside temperature, all 6 trip/vehicle metrics, fuel gauge and witnesses over full-screen Waze without duplicating speed or the system Home bar.
 - Optional OpenAI or Gemini AI Assistant, with Google Places for nearby searches
   and Waze navigation.
-- In-app updates from the latest GitHub Release, with checksum verification and local APK selection.
+- In-app updates from the latest GitHub Release, with checksum verification, local APK selection and live device hardware diagnostics (CPU, RAM, storage, display and uptime).
 - Map and AI Assistant diagnostic log export.
 - A progressive startup reveal that brings in the gauges before the rest of the
   dashboard, without briefly flashing the complete interface first.
@@ -111,6 +113,10 @@ Sport RS:
 
 ![Sport RS theme](docs/screenshots/theme-sport-rs.png)
 
+Pearl:
+
+![Pearl theme](docs/screenshots/theme-pearl.png)
+
 Submarine:
 
 ![Submarine theme](docs/screenshots/theme-submarine.png)
@@ -126,6 +132,22 @@ Galaxy:
 Adventure:
 
 ![Adventure theme](docs/screenshots/theme-adventure.png)
+
+### Vehicle Overlays & Floating Navigation HUD
+
+**Climate Control**
+
+![Climate control overlay](docs/screenshots/climate-panel.png)
+
+**Parking Radar (PDC)**
+
+![Parking radar overlay](docs/screenshots/parking-radar-panel.png)
+
+**Floating HUD over Waze (Expanded & Compact)**
+
+![Floating HUD expanded over Waze](docs/screenshots/waze-floating-hud-expanded.png)
+
+![Floating HUD compact over Waze](docs/screenshots/waze-floating-hud-compact.png)
 
 ### Trip Statistics
 
@@ -243,6 +265,7 @@ use Android's secure document picker.
 | **Precise Location** | Map following and rotation, GPS status and nearby searches | Accept the prompt when opening the dashboard and allow precise location while using the application. |
 | **Microphone** | AI Assistant only | Select a provider and press the AI Assistant icon; Android will show the permission prompt. |
 | **“A5 Cockpit Recent Apps” Accessibility Service** | Native Android recent-apps view only | Press the app-switch button once to open Accessibility Settings, then enable only this service. |
+| **Display Over Other Apps (`SYSTEM_ALERT_WINDOW`)** | Floating Audi telemetry HUD and Climate/PDC overlays over Waze or other external apps | Open **Settings > Map > Navigation HUD Overlay > Grant Overlay Permission** and allow A5 Cockpit. |
 | **Install Unknown Apps for A5 Cockpit** | Updating from Launcher Settings only | It is requested automatically during the first in-app update. |
 | **Default Home Application** | Home and device startup should use A5 Cockpit | Select A5 Cockpit as the home application and confirm **Always**. |
 

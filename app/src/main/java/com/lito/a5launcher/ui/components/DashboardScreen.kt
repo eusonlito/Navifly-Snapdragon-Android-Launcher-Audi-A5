@@ -122,6 +122,7 @@ import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -1346,10 +1347,10 @@ private fun FloatingHudSettingsSection() {
         },
     )
     if (enabled && !canDrawOverlays) {
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(6.dp))
         SettingsActionButton(
             text = stringResource(R.string.floating_hud_grant_permission),
-            controlHeight = SettingsDimensions.ActionHeight,
+            controlHeight = 34.dp,
             modifier = Modifier.fillMaxWidth(),
             icon = SettingsIcons.Lock,
         ) {
@@ -1431,10 +1432,6 @@ private fun MapSettingsPanel(
                 label = MapCacheLimit::displayName,
                 onSelected = onMapCacheLimitChanged,
             )
-            Spacer(Modifier.height(SettingsDimensions.SectionGap))
-            SettingsDivider()
-            Spacer(Modifier.height(SettingsDimensions.SectionGap))
-            FloatingHudSettingsSection()
         }
 
         SettingsCard(Modifier.weight(1f).fillMaxHeight()) {
@@ -1489,7 +1486,7 @@ private fun MapSettingsPanel(
                 divider = diagnostics.mapError.isNotBlank(),
             )
             if (diagnostics.mapError.isNotBlank()) {
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(6.dp))
                 Text(
                     "${stringResource(R.string.map_last_error)}: ${diagnostics.mapError}",
                     color = SettingsPalette.Danger,
@@ -1499,6 +1496,8 @@ private fun MapSettingsPanel(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
+            Spacer(Modifier.weight(1f))
+            FloatingHudSettingsSection()
         }
 
         SettingsCard(Modifier.weight(1f).fillMaxHeight()) {
@@ -1719,20 +1718,57 @@ private fun SystemSettingsPanel(
             modifier = Modifier.weight(1f).fillMaxHeight(),
         )
         SettingsCard(Modifier.weight(1f).fillMaxHeight()) {
+            val context = LocalContext.current
+            val locale = LocalConfiguration.current.locales[0]
+            val coresLabel = stringResource(R.string.system_device_cores)
+            val freeLabel = stringResource(R.string.system_device_free)
+            var hardware by remember(coresLabel) {
+                mutableStateOf(readDeviceHardwareSnapshot(context, coresLabel))
+            }
+            LaunchedEffect(context, coresLabel) {
+                while (true) {
+                    delay(5_000L)
+                    hardware = readDeviceHardwareSnapshot(context, coresLabel)
+                }
+            }
             SettingsSectionTitle(stringResource(R.string.system_device), SettingsIcons.Monitor)
-            Spacer(Modifier.height(6.dp))
-            SettingsValueRow(
-                stringResource(R.string.system_device_model),
-                listOf(android.os.Build.MANUFACTURER, android.os.Build.MODEL)
-                    .filter { it.isNotBlank() }
-                    .distinct()
-                    .joinToString(" "),
+            Spacer(Modifier.height(4.dp))
+            DeviceSpecRow(
+                label = stringResource(R.string.system_device_model),
+                value = hardware.model,
                 icon = SettingsIcons.Monitor,
             )
-            SettingsValueRow(
-                stringResource(R.string.system_android_version),
-                "${android.os.Build.VERSION.RELEASE} · API ${android.os.Build.VERSION.SDK_INT}",
+            DeviceSpecRow(
+                label = stringResource(R.string.system_android_version),
+                value = hardware.androidVersion,
+                icon = SettingsIcons.Info,
+            )
+            DeviceSpecRow(
+                label = stringResource(R.string.system_device_cpu),
+                value = hardware.cpuSummary,
                 icon = SettingsIcons.Chip,
+            )
+            DeviceCapacityRow(
+                label = stringResource(R.string.system_device_ram),
+                value = formatDeviceUsageLine(hardware.ram, freeLabel, locale),
+                usedFraction = hardware.ram.usedFraction,
+                icon = SettingsIcons.Activity,
+            )
+            DeviceCapacityRow(
+                label = stringResource(R.string.system_device_storage),
+                value = formatDeviceUsageLine(hardware.storage, freeLabel, locale),
+                usedFraction = hardware.storage.usedFraction,
+                icon = SettingsIcons.Database,
+            )
+            DeviceSpecRow(
+                label = stringResource(R.string.system_device_display),
+                value = hardware.displaySummary,
+                icon = SettingsIcons.Layers,
+            )
+            DeviceSpecRow(
+                label = stringResource(R.string.system_device_uptime),
+                value = formatDeviceUptime(hardware.uptimeMs),
+                icon = SettingsIcons.Clock,
                 divider = false,
             )
             Spacer(Modifier.weight(1f))
@@ -1743,7 +1779,7 @@ private fun SystemSettingsPanel(
                     fontSize = 11.sp,
                     fontWeight = FontWeight.SemiBold,
                 )
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(6.dp))
             }
             SettingsActionButton(
                 text = stringResource(R.string.device_reboot_button),
@@ -1754,6 +1790,99 @@ private fun SystemSettingsPanel(
                 onClick = onReboot,
             )
         }
+    }
+}
+
+@Composable
+private fun DeviceSpecRow(
+    label: String,
+    value: String,
+    icon: ImageVector,
+    divider: Boolean = true,
+) {
+    Column(Modifier.fillMaxWidth()) {
+        Row(
+            Modifier.fillMaxWidth().height(29.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(icon, contentDescription = null, tint = SettingsPalette.MutedText, modifier = Modifier.size(14.dp))
+            Spacer(Modifier.width(8.dp))
+            Text(
+                label,
+                color = SettingsPalette.MutedText,
+                fontSize = 11.5.sp,
+                maxLines = 1,
+                modifier = Modifier.padding(end = 10.dp),
+            )
+            Spacer(Modifier.weight(1f))
+            Text(
+                value,
+                color = SettingsPalette.Text,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        if (divider) {
+            Box(Modifier.fillMaxWidth().height(1.dp).background(SettingsPalette.Border.copy(alpha = .7f)))
+        }
+    }
+}
+
+@Composable
+private fun DeviceCapacityRow(
+    label: String,
+    value: String,
+    usedFraction: Float,
+    icon: ImageVector,
+) {
+    val barColor = when {
+        usedFraction >= 0.90f -> SettingsPalette.Danger
+        usedFraction >= 0.75f -> SettingsPalette.Warning
+        else -> SettingsPalette.Accent
+    }
+    Column(Modifier.fillMaxWidth()) {
+        Row(
+            Modifier.fillMaxWidth().padding(top = 5.dp, bottom = 3.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(icon, contentDescription = null, tint = SettingsPalette.MutedText, modifier = Modifier.size(14.dp))
+            Spacer(Modifier.width(8.dp))
+            Text(
+                label,
+                color = SettingsPalette.MutedText,
+                fontSize = 11.5.sp,
+                maxLines = 1,
+                modifier = Modifier.padding(end = 8.dp),
+            )
+            Spacer(Modifier.weight(1f))
+            Text(
+                value,
+                color = SettingsPalette.Text,
+                fontSize = 11.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(3.5.dp)
+                .clip(RoundedCornerShape(2.dp))
+                .background(SettingsPalette.Track),
+        ) {
+            Box(
+                Modifier
+                    .fillMaxWidth(usedFraction.coerceIn(0f, 1f))
+                    .fillMaxHeight()
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(barColor),
+            )
+        }
+        Spacer(Modifier.height(5.dp))
+        Box(Modifier.fillMaxWidth().height(1.dp).background(SettingsPalette.Border.copy(alpha = .7f)))
     }
 }
 

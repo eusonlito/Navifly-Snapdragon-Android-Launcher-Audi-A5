@@ -452,6 +452,13 @@
     <string name="map_status">Status</string>
     <string name="system_device_model">Model</string>
     <string name="system_android_version">Android</string>
+    <string name="system_device_cpu">CPU</string>
+    <string name="system_device_cores">cores</string>
+    <string name="system_device_ram">RAM</string>
+    <string name="system_device_storage">Storage</string>
+    <string name="system_device_free">free</string>
+    <string name="system_device_display">Display</string>
+    <string name="system_device_uptime">Uptime</string>
     <string name="assistant_credentials">Credentials</string>
     <string name="functional_logs_timeline">Captured events</string>
     <string name="journey_history_any_date">Any</string>

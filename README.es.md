@@ -73,9 +73,11 @@ No instales esta versión esperando compatibilidad con:
 - Barra superior y bloques de viaje reordenables manteniendo pulsado; cada tema
   guarda su propio orden de bloques.
 - Lanzador de aplicaciones, cambio de aplicación, acceso a ajustes y MMI Audi.
+- Paneles integrados de **Climatización** y **Sensores de aparcamiento (PDC)** estilo Audi Virtual Cockpit sobre la zona del mapa al ajustar el clima o meter marcha atrás, además de ventanas flotantes al usar navegadores externos.
+- **HUD flotante sobre Navegador** (`SYSTEM_ALERT_WINDOW`) anclado al lateral derecho en modo **Extendido** y **Compacto** (marcha, RPM, temperatura exterior, 6 métricas de viaje y vehículo, nivel de combustible y testigos) sobre Waze a pantalla completa sin duplicar velocidad ni botón Home.
 - Asistente IA opcional mediante OpenAI o Gemini, con Google Places para
   búsquedas cercanas y navegación mediante Waze.
-- Actualización desde la última publicación de GitHub, con verificación del checksum y selección de un APK local.
+- Actualización desde la última publicación de GitHub, con verificación del checksum, selección de un APK local y diagnóstico en vivo del dispositivo (CPU, RAM, disco, pantalla y tiempo activo).
 - Herramientas de diagnóstico y exportación de logs del mapa y del Asistente IA.
 - Inicio progresivo: primero aparecen los relojes y después el resto del
   dashboard, sin mostrar antes la interfaz completa durante un instante.
@@ -113,6 +115,10 @@ Sport RS:
 
 ![Tema Sport RS](docs/screenshots/es/theme-sport-rs.png)
 
+Nácar:
+
+![Tema Nácar](docs/screenshots/es/theme-pearl.png)
+
 Submarino:
 
 ![Tema Submarino](docs/screenshots/es/theme-submarine.png)
@@ -128,6 +134,22 @@ Galaxia:
 Aventura:
 
 ![Tema Aventura](docs/screenshots/es/theme-adventure.png)
+
+### Paneles del vehículo y HUD flotante sobre Waze
+
+**Climatización**
+
+![Panel de climatización](docs/screenshots/es/climate-panel.png)
+
+**Sensores de aparcamiento (PDC)**
+
+![Panel de sensores de aparcamiento](docs/screenshots/es/parking-radar-panel.png)
+
+**HUD flotante sobre Waze (Extendido y Compacto)**
+
+![HUD flotante extendido sobre Waze](docs/screenshots/es/waze-floating-hud-expanded.png)
+
+![HUD flotante compacto sobre Waze](docs/screenshots/es/waze-floating-hud-compact.png)
 
 ### Estadísticas de viajes
 
@@ -246,6 +268,7 @@ selector seguro de documentos de Android.
 | **Ubicación precisa** | Seguimiento y rotación del mapa, estado GPS y búsquedas cercanas | Acepta el aviso al abrir el dashboard y elige ubicación precisa mientras se usa la aplicación. |
 | **Micrófono** | Sólo para el Asistente IA | Activa un proveedor y pulsa el icono del Asistente IA; Android mostrará el permiso. |
 | **Servicio de accesibilidad “Aplicaciones recientes de A5 Cockpit”** | Sólo para abrir el selector nativo de aplicaciones recientes | Pulsa una vez el botón de cambio de aplicación; se abrirán los ajustes de accesibilidad. Activa únicamente ese servicio. |
+| **Mostrar sobre otras aplicaciones (`SYSTEM_ALERT_WINDOW`)** | HUD flotante de telemetría y paneles de Clima/PDC sobre Waze u otras apps externas | Entra en **Ajustes > Mapa > HUD sobre Navegador > Conceder Permiso de Superposición** y habilita A5 Cockpit. |
 | **Instalar Aplicaciones Desconocidas para A5 Cockpit** | Sólo para actualizar desde los ajustes del launcher | Se solicita automáticamente durante la primera actualización. |
 | **Aplicación de inicio predeterminada** | Para que Home y el arranque utilicen A5 Cockpit | Selecciona A5 Cockpit como aplicación de inicio y confirma **Siempre**. |
 
