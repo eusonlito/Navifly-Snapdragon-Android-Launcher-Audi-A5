@@ -24,7 +24,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -105,7 +104,6 @@ import com.lito.a5launcher.ui.home.blockLabelRes
 import com.lito.a5launcher.ui.home.blockReading
 import com.lito.a5launcher.ui.home.formatOutsideTemperature
 import com.lito.a5launcher.ui.home.fuelContentColor
-import com.lito.a5launcher.ui.home.fuelSegmentColor
 import com.lito.a5launcher.ui.home.homeTokensFor
 import java.util.Locale
 import kotlin.math.hypot
@@ -128,13 +126,12 @@ private const val FLOATING_HUD_TOP_INSET_KEY = "floating_navigation_hud_top_inse
 private const val FLOATING_HUD_LEGACY_SCALE_KEY = "floating_navigation_hud_scale"
 private const val FLOATING_HUD_WIDTH_DP_KEY = "floating_navigation_hud_width_dp"
 private const val FLOATING_HUD_HEIGHT_DP_KEY = "floating_navigation_hud_height_dp"
-internal const val FLOATING_HUD_MIN_WIDTH_DP = 176f
+internal const val FLOATING_HUD_MIN_WIDTH_DP = 186f
 internal const val FLOATING_HUD_DEFAULT_WIDTH_DP = 206f
-internal const val FLOATING_HUD_MIN_HEIGHT_DP = 190f
-internal const val FLOATING_HUD_DEFAULT_HEIGHT_DP = 228f
+internal const val FLOATING_HUD_MIN_HEIGHT_DP = 196f
+internal const val FLOATING_HUD_DEFAULT_HEIGHT_DP = 224f
 private const val UNSET_POSITION = Int.MIN_VALUE
-private const val EXPANDED_RPM_SEGMENTS = 18
-private const val HUD_FUEL_SEGMENTS = 12
+private const val EXPANDED_RPM_SEGMENTS = 16
 private const val DEFAULT_TOP_MARGIN_DP = 54f
 private const val DEFAULT_RIGHT_MARGIN_DP = 14f
 private const val EDGE_RESIZE_HIT_DP = 28f
@@ -1131,47 +1128,29 @@ private fun FloatingRightTelemetryDock(
                     shape = shape,
                 ),
         ) {
-            if (expanded) {
-                ExpandedTelemetryContent(
-                    width = logicalWidth,
-                    height = logicalHeight,
-                    rpm = rpm,
-                    gear = gear,
-                    outsideTemp = outsideTemp,
-                    fuelLitres = fuelLitres,
-                    rangeKm = rangeKm,
-                    mileageKm = mileageKm,
-                    trip = trip,
-                    partial = partial,
-                    doors = doors,
-                    seatbeltAlert = seatbeltAlert,
-                    parkingBrake = parkingBrake,
-                    lightsActive = lightsActive,
-                    vehicleLights = vehicleLights,
-                    locale = locale,
-                    dense = denseVertical,
-                    onCollapse = onToggleExpanded,
-                    onToggleResizeMode = onToggleResizeMode,
-                    onClose = onClose,
-                )
-            } else {
-                CompactTelemetryContent(
-                    width = logicalWidth,
-                    gear = gear,
-                    fuelLitres = fuelLitres,
-                    outsideTemp = outsideTemp,
-                    doors = doors,
-                    seatbeltAlert = seatbeltAlert,
-                    parkingBrake = parkingBrake,
-                    lightsActive = lightsActive,
-                    vehicleLights = vehicleLights,
-                    locale = locale,
-                    dense = denseVertical,
-                    onExpand = onToggleExpanded,
-                    onToggleResizeMode = onToggleResizeMode,
-                    onClose = onClose,
-                )
-            }
+            TelemetryDockContent(
+                expanded = expanded,
+                width = logicalWidth,
+                height = logicalHeight,
+                rpm = rpm,
+                gear = gear,
+                outsideTemp = outsideTemp,
+                fuelLitres = fuelLitres,
+                rangeKm = rangeKm,
+                mileageKm = mileageKm,
+                trip = trip,
+                partial = partial,
+                doors = doors,
+                seatbeltAlert = seatbeltAlert,
+                parkingBrake = parkingBrake,
+                lightsActive = lightsActive,
+                vehicleLights = vehicleLights,
+                locale = locale,
+                dense = denseVertical,
+                onToggleExpanded = onToggleExpanded,
+                onToggleResizeMode = onToggleResizeMode,
+                onClose = onClose,
+            )
 
             if (resizeMode) {
                 HudResizeFrameOverlay(
@@ -1185,128 +1164,8 @@ private fun FloatingRightTelemetryDock(
 }
 
 @Composable
-private fun CompactTelemetryContent(
-    width: Dp,
-    gear: String,
-    fuelLitres: Int,
-    outsideTemp: Double,
-    doors: DoorStatus,
-    seatbeltAlert: Boolean,
-    parkingBrake: Boolean,
-    lightsActive: Boolean,
-    vehicleLights: VehicleLightsState,
-    locale: Locale,
-    dense: Boolean,
-    onExpand: () -> Unit,
-    onToggleResizeMode: () -> Unit,
-    onClose: () -> Unit,
-) {
-    val tokens = LocalHomeTokens.current
-    val accent = tokens.accent
-    val haptic = LocalHapticFeedback.current
-    val currentOnToggleResizeMode by rememberUpdatedState(onToggleResizeMode)
-    val tempText = formatOutsideTemperature(outsideTemp, locale)
-    val fuelTone = fuelSegmentTone(fuelSegments(fuelLitres))
-    val fuelColor = fuelContentColor(fuelTone, tokens)
-    val verticalGap = if (dense) 5.dp else 6.dp
-    val verticalPad = if (dense) 6.dp else 7.5.dp
-
-    Column(
-        modifier = Modifier
-            .width(width)
-            .padding(horizontal = 9.dp, vertical = verticalPad),
-        verticalArrangement = Arrangement.spacedBy(verticalGap),
-    ) {
-        // Line 1 (header, long-press toggles resize): Expand · Gear · Fuel · Temp · Close
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .pointerInput(Unit) {
-                    detectTapGestures(
-                        onLongPress = {
-                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                            currentOnToggleResizeMode()
-                        },
-                    )
-                },
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(23.dp)
-                    .clip(CircleShape)
-                    .background(accent.copy(alpha = .14f))
-                    .border(1.dp, accent.copy(alpha = .55f), CircleShape)
-                    .clickable(onClick = onExpand),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.KeyboardArrowDown,
-                    contentDescription = stringResource(R.string.floating_hud_expand),
-                    tint = Color.White,
-                    modifier = Modifier.size(15.dp),
-                )
-            }
-
-            Row(
-                modifier = Modifier.weight(1f),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceEvenly,
-            ) {
-                GearBadge(gear = gear, width = 23.dp, height = 23.dp, fontSize = 13.5.sp)
-
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(3.dp),
-                ) {
-                    FuelPumpIcon(
-                        color = if (fuelTone == FuelSegmentTone.NORMAL) accent else fuelColor,
-                        modifier = Modifier.size(13.dp),
-                    )
-                    Text(
-                        text = "${fuelLitres}L",
-                        color = fuelColor,
-                        fontSize = 13.sp,
-                        lineHeight = 13.sp,
-                        fontWeight = FontWeight.Bold,
-                        fontFamily = tokens.numberFamily,
-                        style = TightTextStyle,
-                        maxLines = 1,
-                    )
-                }
-
-                Text(
-                    text = tempText,
-                    color = Color.White.copy(alpha = .90f),
-                    fontSize = 13.sp,
-                    lineHeight = 13.sp,
-                    fontWeight = FontWeight.Bold,
-                    fontFamily = tokens.numberFamily,
-                    style = TightTextStyle,
-                    maxLines = 1,
-                )
-            }
-
-            HudCloseButton(onClick = onClose, size = 23.dp)
-        }
-
-        HudDivider()
-
-        // Line 2: Vehicle witnesses (doors, seatbelt, parking brake, lights)
-        HudWitnessRow(
-            doors = doors,
-            seatbeltAlert = seatbeltAlert,
-            parkingBrake = parkingBrake,
-            lightsActive = lightsActive,
-            vehicleLights = vehicleLights,
-            dense = dense,
-        )
-    }
-}
-
-@Composable
-private fun ExpandedTelemetryContent(
+private fun TelemetryDockContent(
+    expanded: Boolean,
     width: Dp,
     height: Dp,
     rpm: Int,
@@ -1324,7 +1183,7 @@ private fun ExpandedTelemetryContent(
     vehicleLights: VehicleLightsState,
     locale: Locale,
     dense: Boolean,
-    onCollapse: () -> Unit,
+    onToggleExpanded: () -> Unit,
     onToggleResizeMode: () -> Unit,
     onClose: () -> Unit,
 ) {
@@ -1333,69 +1192,22 @@ private fun ExpandedTelemetryContent(
     val haptic = LocalHapticFeedback.current
     val currentOnToggleResizeMode by rememberUpdatedState(onToggleResizeMode)
     val tempText = formatOutsideTemperature(outsideTemp, locale)
-    val verticalGap = if (dense) 4.dp else 5.dp
+    val fuelTone = fuelSegmentTone(fuelSegments(fuelLitres))
+    val fuelColor = fuelContentColor(fuelTone, tokens)
+    val verticalGap = if (dense) 4.5.dp else 5.5.dp
     val gridGap = if (dense) 4.dp else 4.5.dp
-    val horizontalPad = 9.dp
     val verticalPad = if (dense) 6.dp else 7.5.dp
-
-    val consumptionReading = blockReading(
-        FooterBlockItem.CONSUMPTION,
-        trip,
-        partial,
-        rangeKm,
-        mileage = mileageKm,
-        locale = locale,
-    )
-    val rangeReading = blockReading(
-        FooterBlockItem.RANGE,
-        trip,
-        partial,
-        rangeKm,
-        mileage = mileageKm,
-        locale = locale,
-    )
-    val timeReading = blockReading(
-        FooterBlockItem.TIME,
-        trip,
-        partial,
-        rangeKm,
-        mileage = mileageKm,
-        locale = locale,
-    )
-    val tripReading = blockReading(
-        FooterBlockItem.TRIP,
-        trip,
-        partial,
-        rangeKm,
-        mileage = mileageKm,
-        locale = locale,
-    )
-    val partialReading = blockReading(
-        FooterBlockItem.REFUEL_DISTANCE,
-        trip,
-        partial,
-        rangeKm,
-        mileage = mileageKm,
-        locale = locale,
-    )
-    val odometerReading = blockReading(
-        FooterBlockItem.ODOMETER,
-        trip,
-        partial,
-        rangeKm,
-        mileage = mileageKm,
-        locale = locale,
-    )
 
     Column(
         modifier = Modifier
             .width(width)
-            .height(height)
-            .padding(horizontal = horizontalPad, vertical = verticalPad),
+            .then(if (expanded) Modifier.height(height) else Modifier)
+            .padding(horizontal = 9.dp, vertical = verticalPad),
         verticalArrangement = Arrangement.spacedBy(verticalGap),
     ) {
-        // Header (long-press toggles resize mode): Collapse · Gear + RPM + Temp · Close + RPM bar
-        Column(
+        // Bar 1 (always visible, identical in compact and expanded):
+        // Expand/Collapse · Gear · Fuel · Outside temp · Close (long-press toggles resize)
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .pointerInput(Unit) {
@@ -1406,178 +1218,77 @@ private fun ExpandedTelemetryContent(
                         },
                     )
                 },
-            verticalArrangement = Arrangement.spacedBy(verticalGap),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp),
+            Box(
+                modifier = Modifier
+                    .size(22.dp)
+                    .clip(CircleShape)
+                    .background(accent.copy(alpha = .14f))
+                    .border(1.dp, accent.copy(alpha = .55f), CircleShape)
+                    .clickable(onClick = onToggleExpanded),
+                contentAlignment = Alignment.Center,
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(23.dp)
-                        .clip(CircleShape)
-                        .background(accent.copy(alpha = .14f))
-                        .border(1.dp, accent.copy(alpha = .55f), CircleShape)
-                        .clickable(onClick = onCollapse),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.KeyboardArrowUp,
-                        contentDescription = stringResource(R.string.floating_hud_collapse),
-                        tint = Color.White,
-                        modifier = Modifier.size(15.dp),
-                    )
-                }
+                Icon(
+                    imageVector = if (expanded) {
+                        Icons.Rounded.KeyboardArrowUp
+                    } else {
+                        Icons.Rounded.KeyboardArrowDown
+                    },
+                    contentDescription = stringResource(
+                        if (expanded) R.string.floating_hud_collapse else R.string.floating_hud_expand,
+                    ),
+                    tint = Color.White,
+                    modifier = Modifier.size(15.dp),
+                )
+            }
 
-                GearBadge(gear = gear, width = 25.dp, height = 27.dp, fontSize = 15.5.sp)
+            Row(
+                modifier = Modifier.weight(1f),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceEvenly,
+            ) {
+                GearBadge(gear = gear, width = 22.dp, height = 22.dp, fontSize = 13.sp)
 
                 Row(
-                    verticalAlignment = Alignment.Bottom,
-                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(3.dp),
                 ) {
+                    FuelPumpIcon(
+                        color = if (fuelTone == FuelSegmentTone.NORMAL) accent else fuelColor,
+                        modifier = Modifier.size(14.dp),
+                    )
                     Text(
-                        text = rpm.toString(),
-                        color = Color.White,
-                        fontSize = 16.5.sp,
-                        lineHeight = 16.5.sp,
+                        text = "${fuelLitres}L",
+                        color = fuelColor,
+                        fontSize = 13.5.sp,
+                        lineHeight = 13.5.sp,
                         fontWeight = FontWeight.Bold,
                         fontFamily = tokens.numberFamily,
                         style = TightTextStyle,
                         maxLines = 1,
                     )
-                    Text(
-                        text = "rpm",
-                        color = Color.White.copy(alpha = .58f),
-                        fontSize = 8.5.sp,
-                        lineHeight = 9.sp,
-                        fontWeight = FontWeight.Medium,
-                        fontFamily = tokens.labelFamily,
-                        style = TightTextStyle,
-                        maxLines = 1,
-                        modifier = Modifier.padding(bottom = 1.dp),
-                    )
                 }
 
-                Spacer(Modifier.weight(1f))
-
-                if (tempText != "—") {
-                    Text(
-                        text = tempText,
-                        color = Color.White.copy(alpha = .84f),
-                        fontSize = 10.5.sp,
-                        lineHeight = 11.sp,
-                        fontWeight = FontWeight.Medium,
-                        fontFamily = tokens.labelFamily,
-                        style = TightTextStyle,
-                        maxLines = 1,
-                    )
-                }
-
-                HudCloseButton(onClick = onClose, size = 23.dp)
+                Text(
+                    text = tempText,
+                    color = Color.White.copy(alpha = .90f),
+                    fontSize = 13.5.sp,
+                    lineHeight = 13.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = tokens.numberFamily,
+                    style = TightTextStyle,
+                    maxLines = 1,
+                )
             }
 
-            // Full-width Audi RPM segmented bar
-            RpmSegmentBar(
-                rpm = rpm,
-                segments = EXPANDED_RPM_SEGMENTS,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(3.5.dp),
-            )
+            HudCloseButton(onClick = onClose, size = 22.dp)
         }
 
         HudDivider()
 
-        // 3x2 Trip & Vehicle telemetry grid (all 6 A5 Cockpit value blocks)
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f),
-            verticalArrangement = Arrangement.spacedBy(gridGap),
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f),
-                horizontalArrangement = Arrangement.spacedBy(5.dp),
-            ) {
-                HudMetricTile(
-                    item = FooterBlockItem.CONSUMPTION,
-                    value = consumptionReading?.value ?: "—",
-                    warning = consumptionReading?.warning == true,
-                    dense = dense,
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight(),
-                )
-                HudMetricTile(
-                    item = FooterBlockItem.RANGE,
-                    value = rangeReading?.value ?: "—",
-                    warning = rangeReading?.warning == true,
-                    dense = dense,
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight(),
-                )
-            }
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f),
-                horizontalArrangement = Arrangement.spacedBy(5.dp),
-            ) {
-                HudMetricTile(
-                    item = FooterBlockItem.TIME,
-                    value = timeReading?.value ?: "—",
-                    warning = timeReading?.warning == true,
-                    dense = dense,
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight(),
-                )
-                HudMetricTile(
-                    item = FooterBlockItem.TRIP,
-                    value = tripReading?.value ?: "—",
-                    warning = tripReading?.warning == true,
-                    dense = dense,
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight(),
-                )
-            }
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f),
-                horizontalArrangement = Arrangement.spacedBy(5.dp),
-            ) {
-                HudMetricTile(
-                    item = FooterBlockItem.REFUEL_DISTANCE,
-                    value = partialReading?.value ?: "—",
-                    warning = partialReading?.warning == true,
-                    dense = dense,
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight(),
-                )
-                HudMetricTile(
-                    item = FooterBlockItem.ODOMETER,
-                    value = odometerReading?.value ?: "—",
-                    warning = odometerReading?.warning == true,
-                    dense = dense,
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight(),
-                )
-            }
-        }
-
-        // Fuel level segmented bar + litres
-        HudFuelRow(fuelLitres = fuelLitres)
-
-        HudDivider()
-
+        // Bar 2 (always visible, identical in compact and expanded):
         // Vehicle witnesses (doors, seatbelt, parking brake, lights)
         HudWitnessRow(
             doors = doors,
@@ -1586,6 +1297,191 @@ private fun ExpandedTelemetryContent(
             lightsActive = lightsActive,
             vehicleLights = vehicleLights,
             dense = dense,
+        )
+
+        // Expanded-only section appended below the two permanent bars
+        if (expanded) {
+            val consumptionReading = blockReading(
+                FooterBlockItem.CONSUMPTION,
+                trip,
+                partial,
+                rangeKm,
+                mileage = mileageKm,
+                locale = locale,
+            )
+            val rangeReading = blockReading(
+                FooterBlockItem.RANGE,
+                trip,
+                partial,
+                rangeKm,
+                mileage = mileageKm,
+                locale = locale,
+            )
+            val timeReading = blockReading(
+                FooterBlockItem.TIME,
+                trip,
+                partial,
+                rangeKm,
+                mileage = mileageKm,
+                locale = locale,
+            )
+            val tripReading = blockReading(
+                FooterBlockItem.TRIP,
+                trip,
+                partial,
+                rangeKm,
+                mileage = mileageKm,
+                locale = locale,
+            )
+            val partialReading = blockReading(
+                FooterBlockItem.REFUEL_DISTANCE,
+                trip,
+                partial,
+                rangeKm,
+                mileage = mileageKm,
+                locale = locale,
+            )
+            val odometerReading = blockReading(
+                FooterBlockItem.ODOMETER,
+                trip,
+                partial,
+                rangeKm,
+                mileage = mileageKm,
+                locale = locale,
+            )
+
+            HudDivider()
+
+            HudRpmBarRow(rpm = rpm)
+
+            // 3x2 Trip & Vehicle telemetry grid (all 6 A5 Cockpit value blocks)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+                verticalArrangement = Arrangement.spacedBy(gridGap),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    HudMetricTile(
+                        item = FooterBlockItem.CONSUMPTION,
+                        value = consumptionReading?.value ?: "—",
+                        warning = consumptionReading?.warning == true,
+                        dense = dense,
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight(),
+                    )
+                    HudMetricTile(
+                        item = FooterBlockItem.RANGE,
+                        value = rangeReading?.value ?: "—",
+                        warning = rangeReading?.warning == true,
+                        dense = dense,
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight(),
+                    )
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    HudMetricTile(
+                        item = FooterBlockItem.TIME,
+                        value = timeReading?.value ?: "—",
+                        warning = timeReading?.warning == true,
+                        dense = dense,
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight(),
+                    )
+                    HudMetricTile(
+                        item = FooterBlockItem.TRIP,
+                        value = tripReading?.value ?: "—",
+                        warning = tripReading?.warning == true,
+                        dense = dense,
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight(),
+                    )
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    HudMetricTile(
+                        item = FooterBlockItem.REFUEL_DISTANCE,
+                        value = partialReading?.value ?: "—",
+                        warning = partialReading?.warning == true,
+                        dense = dense,
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight(),
+                    )
+                    HudMetricTile(
+                        item = FooterBlockItem.ODOMETER,
+                        value = odometerReading?.value ?: "—",
+                        warning = odometerReading?.warning == true,
+                        dense = dense,
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight(),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HudRpmBarRow(rpm: Int) {
+    val tokens = LocalHomeTokens.current
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Row(
+            modifier = Modifier.widthIn(min = 50.dp),
+            verticalAlignment = Alignment.Bottom,
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Text(
+                text = rpm.toString(),
+                color = Color.White,
+                fontSize = 13.sp,
+                lineHeight = 13.sp,
+                fontWeight = FontWeight.Bold,
+                fontFamily = tokens.numberFamily,
+                style = TightTextStyle,
+                maxLines = 1,
+            )
+            Text(
+                text = "rpm",
+                color = Color.White.copy(alpha = .58f),
+                fontSize = 8.5.sp,
+                lineHeight = 9.sp,
+                fontWeight = FontWeight.Medium,
+                fontFamily = tokens.labelFamily,
+                style = TightTextStyle,
+                maxLines = 1,
+                modifier = Modifier.padding(bottom = 0.5.dp),
+            )
+        }
+        RpmSegmentBar(
+            rpm = rpm,
+            segments = EXPANDED_RPM_SEGMENTS,
+            modifier = Modifier
+                .weight(1f)
+                .height(4.dp),
         )
     }
 }
@@ -1842,56 +1738,6 @@ private fun HudMetricTile(
             maxLines = 1,
             modifier = Modifier.fillMaxWidth(),
         )
-    }
-}
-
-@Composable
-private fun HudFuelRow(fuelLitres: Int) {
-    val tokens = LocalHomeTokens.current
-    val tone = fuelSegmentTone(fuelSegments(fuelLitres))
-    val lit = (fuelFraction(fuelLitres) * HUD_FUEL_SEGMENTS)
-        .roundToInt()
-        .coerceIn(if (fuelLitres > 0) 1 else 0, HUD_FUEL_SEGMENTS)
-    val contentColor = fuelContentColor(tone, tokens)
-
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        FuelPumpIcon(
-            color = if (tone == FuelSegmentTone.NORMAL) tokens.accent else contentColor,
-            modifier = Modifier.size(13.dp),
-        )
-        Canvas(
-            modifier = Modifier
-                .weight(1f)
-                .height(4.dp),
-        ) {
-            val gap = 1.8.dp.toPx()
-            val segW = (size.width - gap * (HUD_FUEL_SEGMENTS - 1)) / HUD_FUEL_SEGMENTS
-            val radius = CornerRadius(1.dp.toPx())
-            for (i in 0 until HUD_FUEL_SEGMENTS) {
-                drawRoundRect(
-                    color = fuelSegmentColor(i < lit, tone, tokens),
-                    topLeft = Offset(i * (segW + gap), 0f),
-                    size = Size(segW, size.height),
-                    cornerRadius = radius,
-                )
-            }
-        }
-        Box(modifier = Modifier.widthIn(min = 20.dp), contentAlignment = Alignment.CenterEnd) {
-            Text(
-                text = fuelLitres.toString(),
-                color = contentColor,
-                fontSize = 13.sp,
-                lineHeight = 13.sp,
-                fontWeight = FontWeight.Bold,
-                fontFamily = tokens.numberFamily,
-                style = TightTextStyle,
-                maxLines = 1,
-            )
-        }
     }
 }
 
