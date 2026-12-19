@@ -1496,21 +1496,26 @@ private fun HudWitnessRow(
     dense: Boolean,
 ) {
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 3.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
+        modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         val scale = if (dense) 0.48f else 0.54f
-        DoorStatusWitness(doors = doors, scale = scale)
-        StatusWitness(active = seatbeltAlert, type = WitnessType.Seatbelt, scale = scale)
-        StatusWitness(active = parkingBrake, type = WitnessType.Parking, scale = scale)
-        LightsStatusWitness(
-            lights = vehicleLights,
-            fallbackActive = lightsActive,
-            scale = scale,
-        )
+        Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
+            DoorStatusWitness(doors = doors, scale = scale)
+        }
+        Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
+            StatusWitness(active = seatbeltAlert, type = WitnessType.Seatbelt, scale = scale)
+        }
+        Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
+            StatusWitness(active = parkingBrake, type = WitnessType.Parking, scale = scale)
+        }
+        Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
+            LightsStatusWitness(
+                lights = vehicleLights,
+                fallbackActive = lightsActive,
+                scale = scale,
+            )
+        }
     }
 }
 
