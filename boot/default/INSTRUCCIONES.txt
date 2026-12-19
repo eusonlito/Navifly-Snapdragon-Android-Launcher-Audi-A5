@@ -1,8 +1,8 @@
 Paquete de arranque reproducible generado desde bootanimation.mp4.
 
-Resolución: 2400x896. Cadencia: 25 fps. Bucle continuo de 8,32 segundos.
+Resolución: 2400x896. Cadencia: 25 fps. Bucle continuo de 9,28 segundos.
 Guepardo 2,08 s. Dragón, halcón y delfín 1,60 s cada uno.
-Cada transición por los aros dura 0,36 s, incluida la vuelta al inicio.
+Cada transición por los aros dura 0,60 s, incluida la vuelta al inicio.
 Escalado proporcional sin recorte ni deformación. Fondo detectado: #000000.
 El logo fijo conserva el tamaño original. En la animación los aros son
 un 50 % más grandes para compensar la ampliación del logo fijo en el A5.
