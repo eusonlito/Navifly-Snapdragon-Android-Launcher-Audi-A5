@@ -93,13 +93,18 @@ bootanimation.zip
 vacía:
 
 ```text
-2400 896 24
+2400 896 25
 p 0 0 part0
 
 ```
 
 La secuencia se repite hasta que Android termina el arranque. Todas las entradas
 del ZIP usan el método `store`; no existe una carpeta contenedora adicional.
+
+En `boot/default` el bucle dura 8,32 s (208 fotogramas a 25 FPS).
+El guepardo ocupa 52 fotogramas y el dragón, el halcón y el delfín ocupan
+40 cada uno. Cada transición suma 9 fotogramas. La última enlaza el final
+del salto con los aros del primer fotograma.
 
 ## `bootlogo.zip`
 
