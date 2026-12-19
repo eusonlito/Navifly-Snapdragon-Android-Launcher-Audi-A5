@@ -1101,11 +1101,7 @@ private fun FloatingRightTelemetryDock(
         Box(
             modifier = Modifier
                 .clip(shape)
-                .background(
-                    Brush.linearGradient(
-                        colors = listOf(Color(0xEB07101B), Color(0xF204080F)),
-                    ),
-                )
+                .background(Color(0xFA050B14))
                 .border(
                     width = if (resizeMode) 1.8.dp else 1.2.dp,
                     brush = if (resizeMode) {
