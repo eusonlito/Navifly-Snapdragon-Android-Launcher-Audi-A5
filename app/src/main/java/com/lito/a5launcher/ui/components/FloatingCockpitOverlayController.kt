@@ -813,6 +813,38 @@ private fun CompactTelemetryContent(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(7.dp),
     ) {
+        Box(
+            modifier = Modifier
+                .size(24.dp)
+                .clip(CircleShape)
+                .background(accent.copy(alpha = .14f))
+                .border(1.dp, accent.copy(alpha = .55f), CircleShape)
+                .clickable(onClick = onExpand),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.KeyboardArrowDown,
+                contentDescription = stringResource(R.string.floating_hud_expand),
+                tint = Color.White,
+                modifier = Modifier.size(16.dp),
+            )
+            val alertDotColor = when (alertLevel) {
+                CompactAlertLevel.CRITICAL -> tokens.witnessAlert
+                CompactAlertLevel.WARNING -> fuelContentColor(FuelSegmentTone.YELLOW, tokens)
+                CompactAlertLevel.NONE -> null
+            }
+            if (alertDotColor != null) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(2.dp)
+                        .size(5.5.dp)
+                        .clip(CircleShape)
+                        .background(alertDotColor),
+                )
+            }
+        }
+
         GearBadge(gear = gear, width = 25.dp, height = 27.dp, fontSize = 15.sp)
 
         Column(
@@ -870,41 +902,7 @@ private fun CompactTelemetryContent(
             )
         }
 
-        Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-            Box(
-                modifier = Modifier
-                    .size(24.dp)
-                    .clip(CircleShape)
-                    .background(accent.copy(alpha = .14f))
-                    .border(1.dp, accent.copy(alpha = .55f), CircleShape)
-                    .clickable(onClick = onExpand),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.KeyboardArrowDown,
-                    contentDescription = stringResource(R.string.floating_hud_expand),
-                    tint = Color.White,
-                    modifier = Modifier.size(16.dp),
-                )
-                val alertDotColor = when (alertLevel) {
-                    CompactAlertLevel.CRITICAL -> tokens.witnessAlert
-                    CompactAlertLevel.WARNING -> fuelContentColor(FuelSegmentTone.YELLOW, tokens)
-                    CompactAlertLevel.NONE -> null
-                }
-                if (alertDotColor != null) {
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .padding(2.dp)
-                            .size(5.5.dp)
-                            .clip(CircleShape)
-                            .background(alertDotColor),
-                    )
-                }
-            }
-
-            HudCloseButton(onClick = onClose)
-        }
+        HudCloseButton(onClick = onClose)
     }
 }
 
@@ -991,12 +989,29 @@ private fun ExpandedTelemetryContent(
             .padding(horizontal = horizontalPad, vertical = verticalPad),
         verticalArrangement = Arrangement.spacedBy(verticalGap),
     ) {
-        // Header: Gear + RPM + Outside temp + Collapse & Close toggles
+        // Header: Collapse (left) · Gear + RPM + Outside temp · Close (right)
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(5.dp),
         ) {
+            Box(
+                modifier = Modifier
+                    .size(23.dp)
+                    .clip(CircleShape)
+                    .background(accent.copy(alpha = .14f))
+                    .border(1.dp, accent.copy(alpha = .55f), CircleShape)
+                    .clickable(onClick = onCollapse),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.KeyboardArrowUp,
+                    contentDescription = stringResource(R.string.floating_hud_collapse),
+                    tint = Color.White,
+                    modifier = Modifier.size(15.dp),
+                )
+            }
+
             GearBadge(gear = gear, width = 25.dp, height = 27.dp, fontSize = 15.5.sp)
 
             Row(
@@ -1041,25 +1056,7 @@ private fun ExpandedTelemetryContent(
                 )
             }
 
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                Box(
-                    modifier = Modifier
-                        .size(23.dp)
-                        .clip(CircleShape)
-                        .background(accent.copy(alpha = .14f))
-                        .border(1.dp, accent.copy(alpha = .55f), CircleShape)
-                        .clickable(onClick = onCollapse),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.KeyboardArrowUp,
-                        contentDescription = stringResource(R.string.floating_hud_collapse),
-                        tint = Color.White,
-                        modifier = Modifier.size(15.dp),
-                    )
-                }
-                HudCloseButton(onClick = onClose, size = 23.dp)
-            }
+            HudCloseButton(onClick = onClose, size = 23.dp)
         }
 
         // Full-width Audi RPM segmented bar
