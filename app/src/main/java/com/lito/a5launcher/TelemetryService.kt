@@ -32,9 +32,11 @@ import com.lito.a5launcher.functional.FunctionalEventSource
 import com.lito.a5launcher.functional.FunctionalEventTelemetryRecorder
 import com.lito.a5launcher.functional.FunctionalEventType
 import com.lito.a5launcher.functional.FunctionalEventValue
+import com.lito.a5launcher.functional.RawEventStreamRecorder
 import com.lito.a5launcher.functional.SharedPreferencesFunctionalEventStore
 import com.lito.a5launcher.functional.VehicleTraceRecorder
 import com.lito.a5launcher.functional.applyFuelDecisionAndRecordPartialReset
+import com.lito.a5launcher.functional.toDiagnosticJson
 import com.lito.a5launcher.model.DoorStatus
 import com.lito.a5launcher.model.ParkingRadarState
 import com.lito.a5launcher.model.TurnSignalsState
@@ -70,14 +72,24 @@ internal const val STATISTICS_PUBLISH_INTERVAL_MS = 1_000L
 internal const val STARTUP_CLIMATE_SUPPRESS_MS = 8_000L
 internal const val ENGINE_TRANSITION_CLIMATE_SUPPRESS_MS = 6_000L
 
-internal fun resolveFrontClimateUpdate(
+internal data class FrontClimateDecision(
+    val resolved: VehicleClimateState,
+    val suppressPowerOff: Boolean,
+    val suppressEngineTransition: Boolean,
+    val suppressStoppedHydrationOrPowerOn: Boolean,
+    val suppressStartupHydration: Boolean,
+    val sameContent: Boolean,
+    val openedPanel: Boolean,
+)
+
+internal fun evaluateFrontClimateUpdate(
     current: VehicleClimateState,
     incoming: VehicleClimateState,
     hasHydratedFrontClimate: Boolean,
     elapsedSinceServiceStartMs: Long,
     engineRunning: Boolean = true,
     elapsedSinceEngineTransitionMs: Long = Long.MAX_VALUE,
-): VehicleClimateState {
+): FrontClimateDecision {
     val suppressPowerOff = !incoming.powerOn
     val suppressEngineTransition =
         elapsedSinceEngineTransitionMs in 0L until ENGINE_TRANSITION_CLIMATE_SUPPRESS_MS
@@ -87,19 +99,44 @@ internal fun resolveFrontClimateUpdate(
     val suppressStartupHydration = !hasHydratedFrontClimate &&
         elapsedSinceServiceStartMs in 0L until STARTUP_CLIMATE_SUPPRESS_MS &&
         !incoming.menuOn
+    val sameContent = incoming.sameContentAs(current)
     val suppressed = suppressPowerOff ||
         suppressEngineTransition ||
         suppressStoppedHydrationOrPowerOn ||
         suppressStartupHydration
     val isUserAdjustment = !suppressed &&
-        (!hasHydratedFrontClimate || !incoming.sameContentAs(current) || incoming.menuOn)
+        (!hasHydratedFrontClimate || !sameContent || incoming.menuOn)
     val nextInteractionSequence = if (isUserAdjustment) {
         current.interactionSequence + 1L
     } else {
         current.interactionSequence
     }
-    return incoming.copy(interactionSequence = nextInteractionSequence)
+    return FrontClimateDecision(
+        resolved = incoming.copy(interactionSequence = nextInteractionSequence),
+        suppressPowerOff = suppressPowerOff,
+        suppressEngineTransition = suppressEngineTransition,
+        suppressStoppedHydrationOrPowerOn = suppressStoppedHydrationOrPowerOn,
+        suppressStartupHydration = suppressStartupHydration,
+        sameContent = sameContent,
+        openedPanel = isUserAdjustment,
+    )
 }
+
+internal fun resolveFrontClimateUpdate(
+    current: VehicleClimateState,
+    incoming: VehicleClimateState,
+    hasHydratedFrontClimate: Boolean,
+    elapsedSinceServiceStartMs: Long,
+    engineRunning: Boolean = true,
+    elapsedSinceEngineTransitionMs: Long = Long.MAX_VALUE,
+): VehicleClimateState = evaluateFrontClimateUpdate(
+    current = current,
+    incoming = incoming,
+    hasHydratedFrontClimate = hasHydratedFrontClimate,
+    elapsedSinceServiceStartMs = elapsedSinceServiceStartMs,
+    engineRunning = engineRunning,
+    elapsedSinceEngineTransitionMs = elapsedSinceEngineTransitionMs,
+).resolved
 
 internal fun isCompatibleTripSchema(schema: Int): Boolean =
     schema == CURRENT_TRIP_SCHEMA
@@ -413,6 +450,8 @@ class TelemetryService : Service() {
         private set
     lateinit var functionalEventSettings: FunctionalEventSettings
         private set
+    internal lateinit var rawEventStreamRecorder: RawEventStreamRecorder
+        private set
     private lateinit var functionalEventTelemetryRecorder: FunctionalEventTelemetryRecorder
     private lateinit var vehicleTraceRecorder: VehicleTraceRecorder
     private lateinit var functionalEventPublisher: FunctionalEventPublisher
@@ -521,6 +560,24 @@ class TelemetryService : Service() {
 
     private val mDashBoardCallback = object : ICallbackfn.Stub() {
         override fun notifyEvt(msg_what: Int, arg1: Int, arg2: Int, bArr: ByteArray?, str: String?) {
+            if (::rawEventStreamRecorder.isInitialized && rawEventStreamRecorder.isRecording) {
+                val rawHex = bArr?.let(TelemetryDecoder::formatBytesHex)
+                val decodedSummary = if (msg_what == 90 && bArr != null) {
+                    TelemetryDecoder.decodeCore(bArr)?.let { core ->
+                        "spd=${core.speed} rpm=${core.rpm} fuel=${core.fuelLitres}L temp=${core.outsideTemperatureCelsius}"
+                    }
+                } else {
+                    null
+                }
+                rawEventStreamRecorder.recordAidlEvent(
+                    msgWhat = msg_what,
+                    arg1 = arg1,
+                    arg2 = arg2,
+                    rawHex = rawHex,
+                    str = str,
+                    decodedSummary = decodedSummary,
+                )
+            }
             // Fast-path dedup for 10 Hz summary frames before allocating a coroutine.
             val payloadBytes: ByteArray? = when (msg_what) {
                 90, 93 -> if (bArr == null) return else bArr
@@ -568,8 +625,18 @@ class TelemetryService : Service() {
                             _rpmFlow.value = telemetry.rpm
                             val engineRunningNow = telemetry.rpm > 0
                             if (engineRunningNow != lastObservedEngineRunning) {
+                                val previousEngineRunning = lastObservedEngineRunning
                                 lastObservedEngineRunning = engineRunningNow
                                 lastEngineTransitionElapsedMs = now
+                                if (::rawEventStreamRecorder.isInitialized && rawEventStreamRecorder.isRecording) {
+                                    rawEventStreamRecorder.recordEngineTransition(
+                                        fromRunning = previousEngineRunning,
+                                        toRunning = engineRunningNow,
+                                        rpm = telemetry.rpm,
+                                        speed = telemetry.speed,
+                                        elapsedMs = now,
+                                    )
+                                }
                             }
                             _fuelFlow.value = telemetry.fuelLitres
                             _calculatedGearFlow.value = gearTelemetryCoordinator.update(
@@ -878,6 +945,7 @@ class TelemetryService : Service() {
             vehicleLightsFlow = vehicleLightsFlow,
             climateFlow = climateFlow,
             parkingRadarFlow = parkingRadarFlow,
+            onClimateOverlayVisibility = ::recordClimateOverlayVisibility,
         ).also { controller ->
             controller.start()
         }
@@ -913,6 +981,9 @@ class TelemetryService : Service() {
         scope.cancel()
         if (::functionalEventJournal.isInitialized) {
             runCatching { functionalEventJournal.close() }.let { }
+        }
+        if (::rawEventStreamRecorder.isInitialized) {
+            runCatching { rawEventStreamRecorder.close() }.let { }
         }
         super.onDestroy()
     }
@@ -966,6 +1037,129 @@ class TelemetryService : Service() {
         vehicleTraceRecorder = VehicleTraceRecorder { category, type, context, source ->
             publishFunctionalEvent(category, type, context, source = source)
         }
+        rawEventStreamRecorder = RawEventStreamRecorder(File(filesDir, "raw_stream"))
+    }
+
+    private fun buildRawStreamSessionContext(): JSONObject {
+        val now = SystemClock.elapsedRealtime()
+        val lastTransition = lastEngineTransitionElapsedMs
+        return JSONObject().apply {
+            put("version", BuildConfig.VERSION_NAME)
+            put("rpm", _rpmFlow.value)
+            put("speed", _speedFlow.value)
+            put("gear", _calculatedGearFlow.value)
+            put("raw_gear_type", rawGearType)
+            put("engine_running", lastObservedEngineRunning)
+            put(
+                "elapsed_since_engine_transition_ms",
+                if (lastTransition == Long.MIN_VALUE) -1L else (now - lastTransition).coerceAtLeast(0L),
+            )
+            put("elapsed_since_service_start_ms", (now - serviceCreatedAtElapsedMs).coerceAtLeast(0L))
+            put("has_hydrated_front_climate", hasHydratedFrontClimate)
+            put("launcher_visible", launcherVisibleFlow.value)
+            put("floating_hud_enabled", floatingHudEnabledFlow.value)
+            put("event_service_bound", mEvtService != null)
+            put("replay_active", replayActive)
+            put("climate", _climateFlow.value.toDiagnosticJson())
+        }
+    }
+
+    internal fun startRawEventStream() {
+        if (!::rawEventStreamRecorder.isInitialized) return
+        rawEventStreamRecorder.start(buildRawStreamSessionContext())
+    }
+
+    internal fun stopRawEventStream() {
+        if (!::rawEventStreamRecorder.isInitialized) return
+        rawEventStreamRecorder.stop(buildRawStreamSessionContext())
+    }
+
+    internal fun recordClimateOverlayVisibility(
+        surface: String,
+        visible: Boolean,
+        sequence: Long,
+        powerOn: Boolean,
+        reason: String,
+    ) {
+        if (!::rawEventStreamRecorder.isInitialized || !rawEventStreamRecorder.isRecording) return
+        rawEventStreamRecorder.recordClimateOverlayVisibility(
+            surface = surface,
+            visible = visible,
+            sequence = sequence,
+            powerOn = powerOn,
+            reason = reason,
+        )
+    }
+
+    private fun recordRawBroadcast(action: String, intent: Intent, receivedAtMs: Long) {
+        val rawHex: String? = when (action) {
+            EventCenterContracts.ACTION_SEND_MCU_DATA ->
+                intent.getByteArrayExtra(EventCenterContracts.EXTRA_MCU_DATA)
+                    ?.let(TelemetryDecoder::formatBytesHex)
+            EventCenterContracts.ACTION_SEND_AIR_DATA ->
+                intent.getByteArrayExtra(EventCenterContracts.EXTRA_AIR_DATA)
+                    ?.let(TelemetryDecoder::formatBytesHex)
+            EventCenterContracts.ACTION_RADAR_INFO ->
+                intent.getByteArrayExtra(EventCenterContracts.EXTRA_RADAR_DATA)
+                    ?.let(TelemetryDecoder::formatBytesHex)
+            else -> null
+        }
+        val extras = linkedMapOf<String, Any?>()
+        val extraKeys = intent.extras?.keySet()?.sorted().orEmpty()
+        if (extraKeys.isNotEmpty()) {
+            extras["keys"] = extraKeys.joinToString(",")
+        }
+        when (action) {
+            EventCenterContracts.ACTION_CAN_KEY_EVT -> {
+                val code = intent.getIntExtra(EventCenterContracts.EXTRA_CAN_KEY_CODE, -1)
+                if (code >= 0) {
+                    extras["code"] = code
+                    extras["name"] = EventCenterContracts.mcuCanKeyName(code)
+                }
+            }
+            EventCenterContracts.ACTION_MMI_FOCUS_MOVE -> {
+                val code = intent.getIntExtra(EventCenterContracts.EXTRA_MMI_FOCUS_MOVE, -1)
+                if (code >= 0) {
+                    extras["code"] = code
+                    extras["direction"] = EventCenterContracts.mmiFocusMoveName(code)
+                }
+            }
+            EventCenterContracts.ACTION_GEAR_TYPE_CHANGE -> {
+                val gear = intent.getIntExtra(EventCenterContracts.EXTRA_GEAR_TYPE, -1)
+                if (gear >= 0) extras["gear"] = gear
+            }
+            EventCenterContracts.ACTION_AUXILIARY_RADAR -> {
+                extras["state"] = intent.getIntExtra(EventCenterContracts.EXTRA_AUXILIARY_RADAR_STATE, 0)
+            }
+            EventCenterContracts.ACTION_WHEEL_TRACK -> {
+                val encoded = intent.getIntExtra(EventCenterContracts.EXTRA_WHEEL_TRACK, -1)
+                if (encoded >= 0) extras["encoded"] = encoded
+            }
+            EventCenterContracts.ACTION_BT_STATE -> {
+                val raw = intent.getIntExtra(EventCenterContracts.EXTRA_BT_STATE, -1)
+                if (raw >= 0) extras["bt_state"] = raw
+            }
+            EventCenterContracts.ACTION_BT_PHONE_CALL -> {
+                val raw = intent.getIntExtra(EventCenterContracts.EXTRA_BT_PHONE_CALL, -1)
+                if (raw >= 0) extras["call_state"] = raw
+            }
+            EventCenterContracts.ACTION_AUTO_PARK_STATUS -> {
+                extras["auto_park"] = intent.getBooleanExtra(
+                    EventCenterContracts.EXTRA_AUTO_PARK_STATUS,
+                    false,
+                )
+            }
+            EventCenterContracts.ACTION_TXZ_VOICE_ALERT -> {
+                extras["alert_key"] = intent.getStringExtra(EventCenterContracts.EXTRA_TXZ_VOICE_KEY)
+                extras["alert_value"] = intent.getIntExtra(EventCenterContracts.EXTRA_TXZ_VOICE_VALUE, 0)
+            }
+        }
+        rawEventStreamRecorder.recordBroadcastEvent(
+            action = action,
+            rawHex = rawHex,
+            extras = extras,
+            elapsedMs = receivedAtMs,
+        )
     }
 
     fun recordMmiKeyEvent(keyCode: Int, keyName: String, repeatCount: Int) {
@@ -1051,6 +1245,9 @@ class TelemetryService : Service() {
     }
 
     private fun handleEventCenterBroadcast(action: String, intent: Intent, receivedAtMs: Long) {
+        if (::rawEventStreamRecorder.isInitialized && rawEventStreamRecorder.isRecording) {
+            recordRawBroadcast(action, intent, receivedAtMs)
+        }
         val source = FunctionalEventSource.EVENT_CENTER
         when (action) {
             EventCenterContracts.ACTION_SEND_MCU_DATA,
@@ -1072,15 +1269,42 @@ class TelemetryService : Service() {
                     } else {
                         (receivedAtMs - lastTransitionMs).coerceAtLeast(0L)
                     }
-                    val resolved = resolveFrontClimateUpdate(
+                    val hadHydratedBefore = hasHydratedFrontClimate
+                    val elapsedSinceServiceStartMs =
+                        (receivedAtMs - serviceCreatedAtElapsedMs).coerceAtLeast(0L)
+                    val engineRunningNow = lastObservedEngineRunning
+                    val currentRpm = _rpmFlow.value
+                    val decision = evaluateFrontClimateUpdate(
                         current = current,
                         incoming = front,
-                        hasHydratedFrontClimate = hasHydratedFrontClimate,
-                        elapsedSinceServiceStartMs = receivedAtMs - serviceCreatedAtElapsedMs,
-                        engineRunning = lastObservedEngineRunning,
+                        hasHydratedFrontClimate = hadHydratedBefore,
+                        elapsedSinceServiceStartMs = elapsedSinceServiceStartMs,
+                        engineRunning = engineRunningNow,
                         elapsedSinceEngineTransitionMs = elapsedSinceEngineTransitionMs,
                     )
+                    val resolved = decision.resolved
                     hasHydratedFrontClimate = true
+                    if (::rawEventStreamRecorder.isInitialized && rawEventStreamRecorder.isRecording) {
+                        rawEventStreamRecorder.recordClimateDecision(
+                            action = action,
+                            rawHex = rawHex,
+                            previous = current,
+                            incoming = front,
+                            resolved = resolved,
+                            hasHydratedBefore = hadHydratedBefore,
+                            elapsedSinceServiceStartMs = elapsedSinceServiceStartMs,
+                            engineRunning = engineRunningNow,
+                            currentRpm = currentRpm,
+                            elapsedSinceEngineTransitionMs = elapsedSinceEngineTransitionMs,
+                            suppressPowerOff = decision.suppressPowerOff,
+                            suppressEngineTransition = decision.suppressEngineTransition,
+                            suppressStoppedHydrationOrPowerOn = decision.suppressStoppedHydrationOrPowerOn,
+                            suppressStartupHydration = decision.suppressStartupHydration,
+                            sameContent = decision.sameContent,
+                            openedPanel = decision.openedPanel,
+                            elapsedMs = receivedAtMs,
+                        )
+                    }
                     if (
                         !resolved.sameContentAs(current) ||
                         resolved.interactionSequence != current.interactionSequence

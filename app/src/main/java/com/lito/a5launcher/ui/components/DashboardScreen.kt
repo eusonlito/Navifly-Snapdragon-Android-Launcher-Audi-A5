@@ -724,6 +724,15 @@ fun DashboardScreen(viewModel: LauncherViewModel, modifier: Modifier = Modifier)
                     climateState = climateState,
                     contentPadding = contentPadding,
                     modifier = Modifier.fillMaxSize(),
+                    onVisibilityChanged = { visible, sequence, powerOn, reason ->
+                        viewModel.recordClimateOverlayVisibility(
+                            surface = "dashboard_map",
+                            visible = visible,
+                            sequence = sequence,
+                            powerOn = powerOn,
+                            reason = reason,
+                        )
+                    },
                 )
                 ParkingRadarMapOverlayHost(
                     parkingRadarState = parkingRadarState,
@@ -1230,7 +1239,7 @@ private fun LauncherSettingsOverlay(
                     onSaved = onAssistantSaved,
                     modifier = Modifier.fillMaxSize(),
                 )
-                LauncherSettingsTab.LOGS -> FunctionalLogsPanel(
+                LauncherSettingsTab.LOGS -> LogsSettingsPanel(
                     access = functionalEventLogAccess,
                     modifier = Modifier.fillMaxSize(),
                 )

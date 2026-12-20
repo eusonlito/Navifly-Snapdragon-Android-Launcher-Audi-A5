@@ -319,6 +319,13 @@ internal class FloatingCockpitOverlayController(
     private val vehicleLightsFlow: StateFlow<VehicleLightsState>,
     private val climateFlow: StateFlow<VehicleClimateState>,
     private val parkingRadarFlow: StateFlow<ParkingRadarState>,
+    private val onClimateOverlayVisibility: ((
+        surface: String,
+        visible: Boolean,
+        sequence: Long,
+        powerOn: Boolean,
+        reason: String,
+    ) -> Unit)? = null,
 ) {
     private val windowManager = context.getSystemService(WindowManager::class.java)
     private val prefs: SharedPreferences =
@@ -394,17 +401,40 @@ internal class FloatingCockpitOverlayController(
             climateFlow.collect { climate ->
                 if (!climate.powerOn) {
                     climateAutoHideJob?.cancel()
-                    climateModalVisible.value = false
+                    if (climateModalVisible.value) {
+                        climateModalVisible.value = false
+                        onClimateOverlayVisibility?.invoke(
+                            "floating_hud",
+                            false,
+                            climate.interactionSequence,
+                            false,
+                            "power_off",
+                        )
+                    }
                 }
                 val seq = climate.interactionSequence
                 if (seq <= lastClimateSequenceSeen) return@collect
                 lastClimateSequenceSeen = seq
                 if (!hudActive || !climate.available || !climate.powerOn) return@collect
                 climateModalVisible.value = true
+                onClimateOverlayVisibility?.invoke(
+                    "floating_hud",
+                    true,
+                    seq,
+                    climate.powerOn,
+                    "sequence_trigger",
+                )
                 climateAutoHideJob?.cancel()
                 climateAutoHideJob = launch {
                     delay(CLIMATE_PANEL_AUTO_HIDE_MS)
                     climateModalVisible.value = false
+                    onClimateOverlayVisibility?.invoke(
+                        "floating_hud",
+                        false,
+                        seq,
+                        climateFlow.value.powerOn,
+                        "auto_hide",
+                    )
                 }
             }
         }
@@ -867,6 +897,13 @@ internal class FloatingCockpitOverlayController(
                             onClose = {
                                 climateAutoHideJob?.cancel()
                                 climateModalVisible.value = false
+                                onClimateOverlayVisibility?.invoke(
+                                    "floating_hud",
+                                    false,
+                                    climate.interactionSequence,
+                                    climate.powerOn,
+                                    "user_close",
+                                )
                             },
                             contentPadding = PaddingValues(),
                             modifier = Modifier.fillMaxSize(),

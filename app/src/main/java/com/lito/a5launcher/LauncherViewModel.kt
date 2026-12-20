@@ -156,8 +156,11 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             // Mirror thread-safe StateFlows directly without bouncing through the main looper twice.
             telemetryService?.let { svc ->
                 _functionalEventLogAccess.value = FunctionalEventLogAccess(
-                    svc.functionalEventJournal,
-                    svc.functionalEventSettings,
+                    journal = svc.functionalEventJournal,
+                    settings = svc.functionalEventSettings,
+                    rawStream = svc.rawEventStreamRecorder,
+                    startRawStream = svc::startRawEventStream,
+                    stopRawStream = svc::stopRawEventStream,
                 )
                 fun <T> mirror(source: StateFlow<T>, target: MutableStateFlow<T>) {
                     collectionJobs.add(
@@ -400,6 +403,22 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             Log.d(TAG, "System record unavailable for $key: ${e.message}")
             ""
         }
+    }
+
+    internal fun recordClimateOverlayVisibility(
+        surface: String,
+        visible: Boolean,
+        sequence: Long,
+        powerOn: Boolean,
+        reason: String,
+    ) {
+        telemetryService?.recordClimateOverlayVisibility(
+            surface = surface,
+            visible = visible,
+            sequence = sequence,
+            powerOn = powerOn,
+            reason = reason,
+        )
     }
 
     override fun onCleared() {

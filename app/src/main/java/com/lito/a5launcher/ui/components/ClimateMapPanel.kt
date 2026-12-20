@@ -107,6 +107,7 @@ internal fun ClimateMapOverlayHost(
     climateState: State<VehicleClimateState>,
     contentPadding: PaddingValues,
     modifier: Modifier = Modifier,
+    onVisibilityChanged: ((visible: Boolean, sequence: Long, powerOn: Boolean, reason: String) -> Unit)? = null,
 ) {
     val climate = climateState.value
     var visible by remember { mutableStateOf(false) }
@@ -124,12 +125,32 @@ internal fun ClimateMapOverlayHost(
             climate.interactionSequence == dismissedSequence ||
             ageMs >= CLIMATE_PANEL_AUTO_HIDE_MS
         ) {
-            visible = false
+            if (visible) {
+                visible = false
+                onVisibilityChanged?.invoke(
+                    false,
+                    climate.interactionSequence,
+                    climate.powerOn,
+                    "power_off_or_ineligible",
+                )
+            }
             return@LaunchedEffect
         }
         visible = true
+        onVisibilityChanged?.invoke(
+            true,
+            climate.interactionSequence,
+            climate.powerOn,
+            "sequence_trigger",
+        )
         delay(CLIMATE_PANEL_AUTO_HIDE_MS - ageMs)
         visible = false
+        onVisibilityChanged?.invoke(
+            false,
+            climate.interactionSequence,
+            climate.powerOn,
+            "auto_hide",
+        )
     }
 
     AnimatedVisibility(
@@ -143,6 +164,12 @@ internal fun ClimateMapOverlayHost(
             onClose = {
                 dismissedSequence = climate.interactionSequence
                 visible = false
+                onVisibilityChanged?.invoke(
+                    false,
+                    climate.interactionSequence,
+                    climate.powerOn,
+                    "user_close",
+                )
             },
             contentPadding = contentPadding,
             modifier = Modifier.fillMaxSize(),
