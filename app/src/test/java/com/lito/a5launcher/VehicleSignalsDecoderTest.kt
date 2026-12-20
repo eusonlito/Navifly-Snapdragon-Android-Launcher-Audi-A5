@@ -165,6 +165,50 @@ class VehicleSignalsDecoderTest {
             elapsedSinceServiceStartMs = 15_000L,
         )
         assertEquals(2L, menuPressed.interactionSequence)
+
+        // Turning off the engine / climate powering off never opens the panel.
+        val poweredOff = resolveFrontClimateUpdate(
+            current = menuPressed,
+            incoming = base.copy(powerOn = false, leftFanSpeed = 0),
+            hasHydratedFrontClimate = true,
+            elapsedSinceServiceStartMs = 20_000L,
+            engineRunning = false,
+            elapsedSinceEngineTransitionMs = 200L,
+        )
+        assertEquals(2L, poweredOff.interactionSequence)
+
+        // Starting the engine suppresses automatic climate power-up / fan ramp during transition window.
+        val engineStarting = resolveFrontClimateUpdate(
+            current = poweredOff,
+            incoming = base.copy(powerOn = true, leftFanSpeed = 4),
+            hasHydratedFrontClimate = true,
+            elapsedSinceServiceStartMs = 30_000L,
+            engineRunning = true,
+            elapsedSinceEngineTransitionMs = 1_500L,
+        )
+        assertEquals(2L, engineStarting.interactionSequence)
+
+        // Turning ignition on while engine is stopped (rpm == 0) hydrates climate silently.
+        val ignitionOnlyPowerOn = resolveFrontClimateUpdate(
+            current = poweredOff,
+            incoming = base.copy(powerOn = true, leftFanSpeed = 3),
+            hasHydratedFrontClimate = true,
+            elapsedSinceServiceStartMs = 45_000L,
+            engineRunning = false,
+            elapsedSinceEngineTransitionMs = 25_000L,
+        )
+        assertEquals(2L, ignitionOnlyPowerOn.interactionSequence)
+
+        // Adjusting temperature once engine is steadily running (or steadily stopped with AC already on) opens panel.
+        val steadyAdjustment = resolveFrontClimateUpdate(
+            current = ignitionOnlyPowerOn,
+            incoming = ignitionOnlyPowerOn.copy(leftTemp = ClimateTemperature.Celsius(22.5)),
+            hasHydratedFrontClimate = true,
+            elapsedSinceServiceStartMs = 50_000L,
+            engineRunning = false,
+            elapsedSinceEngineTransitionMs = 30_000L,
+        )
+        assertEquals(3L, steadyAdjustment.interactionSequence)
     }
 
     @Test

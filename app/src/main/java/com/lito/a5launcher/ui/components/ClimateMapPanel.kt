@@ -112,13 +112,14 @@ internal fun ClimateMapOverlayHost(
     var visible by remember { mutableStateOf(false) }
     var dismissedSequence by remember { mutableLongStateOf(0L) }
 
-    LaunchedEffect(climate.interactionSequence) {
+    LaunchedEffect(climate.interactionSequence, climate.powerOn) {
         val ageMs = if (climate.updatedAtElapsedMs > 0L) {
             (SystemClock.elapsedRealtime() - climate.updatedAtElapsedMs).coerceAtLeast(0L)
         } else {
             0L
         }
         if (
+            !climate.powerOn ||
             climate.interactionSequence <= 0L ||
             climate.interactionSequence == dismissedSequence ||
             ageMs >= CLIMATE_PANEL_AUTO_HIDE_MS
@@ -132,7 +133,7 @@ internal fun ClimateMapOverlayHost(
     }
 
     AnimatedVisibility(
-        visible = visible && climate.available,
+        visible = visible && climate.available && climate.powerOn,
         enter = fadeIn(tween(160)),
         exit = fadeOut(tween(220)),
         modifier = modifier,

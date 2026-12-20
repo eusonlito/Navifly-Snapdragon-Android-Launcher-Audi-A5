@@ -121,7 +121,8 @@ import kotlinx.coroutines.launch
 
 internal const val FLOATING_HUD_PREF_KEY = "floating_navigation_hud_enabled"
 private const val FLOATING_HUD_EXPANDED_KEY = "floating_navigation_hud_expanded"
-private const val FLOATING_HUD_RIGHT_INSET_KEY = "floating_navigation_hud_right_inset"
+private const val FLOATING_HUD_LEFT_PX_KEY = "floating_navigation_hud_left_px"
+private const val FLOATING_HUD_LEGACY_RIGHT_INSET_KEY = "floating_navigation_hud_right_inset"
 private const val FLOATING_HUD_TOP_INSET_KEY = "floating_navigation_hud_top_inset"
 private const val FLOATING_HUD_LEGACY_SCALE_KEY = "floating_navigation_hud_scale"
 private const val FLOATING_HUD_WIDTH_DP_KEY = "floating_navigation_hud_width_dp"
@@ -165,18 +166,18 @@ internal fun resolveFloatingModalKind(
     else -> FloatingModalKind.NONE
 }
 
-internal fun clampRightDockedOverlayPosition(
-    rightInset: Int,
-    topInset: Int,
+internal fun clampOverlayPosition(
+    leftPx: Int,
+    topPx: Int,
     viewWidth: Int,
     viewHeight: Int,
     screenWidth: Int,
     screenHeight: Int,
     marginPx: Int = 8,
 ): Pair<Int, Int> {
-    val maxRightInset = (screenWidth - viewWidth - marginPx).coerceAtLeast(marginPx)
-    val maxTopInset = (screenHeight - viewHeight - marginPx).coerceAtLeast(marginPx)
-    return rightInset.coerceIn(marginPx, maxRightInset) to topInset.coerceIn(marginPx, maxTopInset)
+    val maxLeftPx = (screenWidth - viewWidth - marginPx).coerceAtLeast(marginPx)
+    val maxTopPx = (screenHeight - viewHeight - marginPx).coerceAtLeast(marginPx)
+    return leftPx.coerceIn(marginPx, maxLeftPx) to topPx.coerceIn(marginPx, maxTopPx)
 }
 
 internal data class HudSizeDp(
@@ -196,8 +197,8 @@ internal data class HudResizeEdges(
 internal data class HudResizeDragResult(
     val widthPx: Int,
     val heightPx: Int,
-    val rightInset: Int,
-    val topInset: Int,
+    val leftPx: Int,
+    val topPx: Int,
 )
 
 internal fun clampFloatingHudSizeDp(
@@ -250,8 +251,8 @@ internal fun computeFreeResizeDrag(
     edges: HudResizeEdges,
     startWidthPx: Int,
     startHeightPx: Int,
-    startRightInset: Int,
-    startTopInset: Int,
+    startLeftPx: Int,
+    startTopPx: Int,
     deltaX: Float,
     deltaY: Float,
     minWidthPx: Int,
@@ -261,34 +262,34 @@ internal fun computeFreeResizeDrag(
     marginPx: Int = 8,
 ): HudResizeDragResult {
     var newWidthPx = startWidthPx
-    var newRightInset = startRightInset
+    var newLeftPx = startLeftPx
     if (edges.left) {
-        val maxAllowedW = (screenWidth - startRightInset - marginPx).coerceAtLeast(minWidthPx)
+        val fixedRight = startLeftPx + startWidthPx
+        val maxAllowedW = (fixedRight - marginPx).coerceAtLeast(minWidthPx)
         newWidthPx = (startWidthPx - deltaX).roundToInt().coerceIn(minWidthPx, maxAllowedW)
+        newLeftPx = (fixedRight - newWidthPx).coerceAtLeast(marginPx)
     } else if (edges.right) {
-        val fixedLeft = screenWidth - startRightInset - startWidthPx
-        val maxAllowedW = (screenWidth - fixedLeft - marginPx).coerceAtLeast(minWidthPx)
+        val maxAllowedW = (screenWidth - startLeftPx - marginPx).coerceAtLeast(minWidthPx)
         newWidthPx = (startWidthPx + deltaX).roundToInt().coerceIn(minWidthPx, maxAllowedW)
-        newRightInset = (screenWidth - fixedLeft - newWidthPx).coerceAtLeast(marginPx)
     }
 
     var newHeightPx = startHeightPx
-    var newTopInset = startTopInset
+    var newTopPx = startTopPx
     if (edges.bottom) {
-        val maxAllowedH = (screenHeight - startTopInset - marginPx).coerceAtLeast(minHeightPx)
+        val maxAllowedH = (screenHeight - startTopPx - marginPx).coerceAtLeast(minHeightPx)
         newHeightPx = (startHeightPx + deltaY).roundToInt().coerceIn(minHeightPx, maxAllowedH)
     } else if (edges.top) {
-        val fixedBottom = startTopInset + startHeightPx
+        val fixedBottom = startTopPx + startHeightPx
         val maxAllowedH = (fixedBottom - marginPx).coerceAtLeast(minHeightPx)
         newHeightPx = (startHeightPx - deltaY).roundToInt().coerceIn(minHeightPx, maxAllowedH)
-        newTopInset = (fixedBottom - newHeightPx).coerceAtLeast(marginPx)
+        newTopPx = (fixedBottom - newHeightPx).coerceAtLeast(marginPx)
     }
 
     return HudResizeDragResult(
         widthPx = newWidthPx,
         heightPx = newHeightPx,
-        rightInset = newRightInset,
-        topInset = newTopInset,
+        leftPx = newLeftPx,
+        topPx = newTopPx,
     )
 }
 
@@ -388,10 +389,14 @@ internal class FloatingCockpitOverlayController(
 
         mainScope.launch {
             climateFlow.collect { climate ->
+                if (!climate.powerOn) {
+                    climateAutoHideJob?.cancel()
+                    climateModalVisible.value = false
+                }
                 val seq = climate.interactionSequence
                 if (seq <= lastClimateSequenceSeen) return@collect
                 lastClimateSequenceSeen = seq
-                if (!hudActive || !climate.available) return@collect
+                if (!hudActive || !climate.available || !climate.powerOn) return@collect
                 climateModalVisible.value = true
                 climateAutoHideJob?.cancel()
                 climateAutoHideJob = launch {
@@ -462,6 +467,20 @@ internal class FloatingCockpitOverlayController(
         )
     }
 
+    private fun applyOverlayWindowLayout(view: View, params: WindowManager.LayoutParams) {
+        val copy = WindowManager.LayoutParams().apply { copyFrom(params) }
+        runCatching {
+            windowManager.updateViewLayout(view, copy)
+        }.let { }
+    }
+
+    private fun saveHudPosition(leftPx: Int, topPx: Int) {
+        prefs.edit {
+            putInt(FLOATING_HUD_LEFT_PX_KEY, leftPx)
+            putInt(FLOATING_HUD_TOP_INSET_KEY, topPx)
+        }
+    }
+
     private fun syncHudResizeWindowFlags(resizeMode: Boolean) {
         val window = hudWindow ?: return
         val desiredFlags = if (resizeMode) {
@@ -471,9 +490,7 @@ internal class FloatingCockpitOverlayController(
         }
         if (window.params.flags != desiredFlags) {
             window.params.flags = desiredFlags
-            runCatching {
-                windowManager.updateViewLayout(window.rootView, window.params)
-            }.let { }
+            applyOverlayWindowLayout(window.rootView, window.params)
         }
     }
 
@@ -482,6 +499,7 @@ internal class FloatingCockpitOverlayController(
         val bounds = windowManager.currentWindowMetrics.bounds
         val density = context.resources.displayMetrics.density
         val denseVertical = (bounds.height() / density) < 400f
+        val marginPx = (SCREEN_EDGE_MARGIN_DP * density).roundToInt()
         val maxWidthDp = (bounds.width() / density) - SCREEN_EDGE_MARGIN_DP * 2f
         val maxHeightDp = (bounds.height() / density) - SCREEN_EDGE_MARGIN_DP * 2f
         val initialSize = clampFloatingHudSizeDp(
@@ -493,26 +511,39 @@ internal class FloatingCockpitOverlayController(
         if (hudSizeFlow.value != initialSize) {
             hudSizeFlow.value = initialSize
         }
-        val defaultRightInsetPx = (DEFAULT_RIGHT_MARGIN_DP * density).roundToInt()
-        val defaultTopInsetPx = (DEFAULT_TOP_MARGIN_DP * density).roundToInt()
-        val estimatedWidthPx = (initialSize.widthDp * density).roundToInt()
-        val estimatedHeightPx = (initialSize.heightDp * density).roundToInt()
+        val initialWidthPx = (initialSize.widthDp * density).roundToInt()
+        val initialExpandedHeightPx = (initialSize.heightDp * density).roundToInt()
+        val defaultRightMarginPx = (DEFAULT_RIGHT_MARGIN_DP * density).roundToInt()
+        val defaultLeftPx = (bounds.width() - initialWidthPx - defaultRightMarginPx).coerceAtLeast(marginPx)
+        val defaultTopPx = (DEFAULT_TOP_MARGIN_DP * density).roundToInt()
 
-        val savedRight = prefs.getInt(FLOATING_HUD_RIGHT_INSET_KEY, UNSET_POSITION)
+        val savedLeft = prefs.getInt(FLOATING_HUD_LEFT_PX_KEY, UNSET_POSITION)
+        val savedLegacyRight = prefs.getInt(FLOATING_HUD_LEGACY_RIGHT_INSET_KEY, UNSET_POSITION)
         val savedTop = prefs.getInt(FLOATING_HUD_TOP_INSET_KEY, UNSET_POSITION)
-        val (initialRightInset, initialTopInset) = if (
-            savedRight != UNSET_POSITION && savedTop != UNSET_POSITION
+        val rawLeft = when {
+            savedLeft != UNSET_POSITION -> savedLeft
+            savedLegacyRight != UNSET_POSITION -> bounds.width() - savedLegacyRight - initialWidthPx
+            else -> UNSET_POSITION
+        }
+        val estimatedAttachHeightPx = if (hudExpandedFlow.value) {
+            initialExpandedHeightPx
+        } else {
+            (84f * density * computeHudContentScale(initialSize.widthDp, initialSize.heightDp)).roundToInt()
+        }
+        val (initialLeftPx, initialTopPx) = if (
+            rawLeft != UNSET_POSITION && savedTop != UNSET_POSITION
         ) {
-            clampRightDockedOverlayPosition(
-                rightInset = savedRight,
-                topInset = savedTop,
-                viewWidth = estimatedWidthPx,
-                viewHeight = estimatedHeightPx,
+            clampOverlayPosition(
+                leftPx = rawLeft,
+                topPx = savedTop,
+                viewWidth = initialWidthPx,
+                viewHeight = estimatedAttachHeightPx,
                 screenWidth = bounds.width(),
                 screenHeight = bounds.height(),
+                marginPx = marginPx,
             )
         } else {
-            defaultRightInsetPx to defaultTopInsetPx
+            defaultLeftPx to defaultTopPx
         }
 
         val initialFlags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
@@ -521,27 +552,28 @@ internal class FloatingCockpitOverlayController(
             if (hudResizeModeFlow.value) WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH else 0
 
         val params = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.WRAP_CONTENT,
-            WindowManager.LayoutParams.WRAP_CONTENT,
+            initialWidthPx,
+            if (hudExpandedFlow.value) initialExpandedHeightPx else WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             initialFlags,
             PixelFormat.TRANSLUCENT,
         ).apply {
-            // Anchoring to TOP|END keeps the right edge rock-steady when
-            // expanding, compacting or resizing the HUD.
-            gravity = Gravity.TOP or Gravity.END
-            x = initialRightInset
-            y = initialTopInset
+            // Absolute top-start coordinates with zero system-bar inset shifting and
+            // disabled window animations keep expand/collapse anchored without jumps.
+            gravity = Gravity.TOP or Gravity.START
+            x = initialLeftPx
+            y = initialTopPx
+            fitInsetsTypes = 0
+            layoutInDisplayCutoutMode =
+                WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+            windowAnimations = 0
         }
 
         val attached = createOverlayWindow(
             params = params,
             draggable = true,
-            onPositionSaved = { rightInset, topInset ->
-                prefs.edit {
-                    putInt(FLOATING_HUD_RIGHT_INSET_KEY, rightInset)
-                    putInt(FLOATING_HUD_TOP_INSET_KEY, topInset)
-                }
+            onPositionSaved = { leftPx, topPx ->
+                saveHudPosition(leftPx, topPx)
             },
             isResizeMode = { hudResizeModeFlow.value },
             allowVerticalResize = { hudExpandedFlow.value },
@@ -552,13 +584,13 @@ internal class FloatingCockpitOverlayController(
                     persist = false,
                 )
             },
-            onSizeCommitted = { rightInset, topInset ->
+            onSizeCommitted = { leftPx, topPx ->
                 val current = hudSizeFlow.value
                 prefs.edit {
                     putFloat(FLOATING_HUD_WIDTH_DP_KEY, current.widthDp)
                     putFloat(FLOATING_HUD_HEIGHT_DP_KEY, current.heightDp)
-                    putInt(FLOATING_HUD_RIGHT_INSET_KEY, rightInset)
-                    putInt(FLOATING_HUD_TOP_INSET_KEY, topInset)
+                    putInt(FLOATING_HUD_LEFT_PX_KEY, leftPx)
+                    putInt(FLOATING_HUD_TOP_INSET_KEY, topPx)
                 }
             },
             onOutsideTouchInResizeMode = {
@@ -604,6 +636,41 @@ internal class FloatingCockpitOverlayController(
                     vehicleLights = vehicleLights,
                     onToggleExpanded = {
                         val next = !hudExpandedFlow.value
+                        hudWindow?.let { window ->
+                            val currentBounds = windowManager.currentWindowMetrics.bounds
+                            val currentDensity = context.resources.displayMetrics.density
+                            val currentMarginPx = (SCREEN_EDGE_MARGIN_DP * currentDensity).roundToInt()
+                            val currentSize = hudSizeFlow.value
+                            val targetWidthPx = (currentSize.widthDp * currentDensity).roundToInt()
+                            val targetHeightPx = (currentSize.heightDp * currentDensity).roundToInt()
+                            val (clampedLeft, clampedTop) = clampOverlayPosition(
+                                leftPx = window.params.x,
+                                topPx = window.params.y,
+                                viewWidth = targetWidthPx,
+                                viewHeight = if (next) {
+                                    targetHeightPx
+                                } else {
+                                    window.rootView.height.coerceAtLeast(1)
+                                },
+                                screenWidth = currentBounds.width(),
+                                screenHeight = currentBounds.height(),
+                                marginPx = currentMarginPx,
+                            )
+                            val positionChanged =
+                                window.params.x != clampedLeft || window.params.y != clampedTop
+                            window.params.x = clampedLeft
+                            window.params.y = clampedTop
+                            window.params.width = targetWidthPx
+                            window.params.height = if (next) {
+                                targetHeightPx
+                            } else {
+                                WindowManager.LayoutParams.WRAP_CONTENT
+                            }
+                            applyOverlayWindowLayout(window.rootView, window.params)
+                            if (positionChanged) {
+                                saveHudPosition(clampedLeft, clampedTop)
+                            }
+                        }
                         hudExpandedFlow.value = next
                         prefs.edit { putBoolean(FLOATING_HUD_EXPANDED_KEY, next) }
                     },
@@ -728,11 +795,11 @@ internal class FloatingCockpitOverlayController(
     private fun createOverlayWindow(
         params: WindowManager.LayoutParams,
         draggable: Boolean,
-        onPositionSaved: ((rightInset: Int, topInset: Int) -> Unit)? = null,
+        onPositionSaved: ((leftPx: Int, topPx: Int) -> Unit)? = null,
         isResizeMode: () -> Boolean = { false },
         allowVerticalResize: () -> Boolean = { true },
         onSizePreview: ((widthDp: Float?, heightDp: Float?) -> Unit)? = null,
-        onSizeCommitted: ((rightInset: Int, topInset: Int) -> Unit)? = null,
+        onSizeCommitted: ((leftPx: Int, topPx: Int) -> Unit)? = null,
         onOutsideTouchInResizeMode: (() -> Unit)? = null,
         content: @Composable () -> Unit,
     ): AttachedOverlayWindow? {
@@ -750,8 +817,8 @@ internal class FloatingCockpitOverlayController(
                 context = context,
                 windowManager = windowManager,
                 params = params,
-                onDragFinished = { rightInset, topInset ->
-                    onPositionSaved?.invoke(rightInset, topInset)
+                onDragFinished = { leftPx, topPx ->
+                    onPositionSaved?.invoke(leftPx, topPx)
                 },
                 isResizeMode = isResizeMode,
                 allowVerticalResize = allowVerticalResize,
@@ -776,7 +843,8 @@ internal class FloatingCockpitOverlayController(
         }
         return try {
             lifecycleOwner.onCreate()
-            windowManager.addView(rootView, params)
+            val initialCopy = WindowManager.LayoutParams().apply { copyFrom(params) }
+            windowManager.addView(rootView, initialCopy)
             lifecycleOwner.onResume()
             AttachedOverlayWindow(rootView, params, lifecycleOwner)
         } catch (e: Exception) {
@@ -787,20 +855,20 @@ internal class FloatingCockpitOverlayController(
     }
 
     /**
-     * Tracks moves and free edge/corner resizes in absolute screen coordinates
-     * ([MotionEvent.getRawX] / [MotionEvent.getRawY]) so moving or resizing the
-     * `WindowManager` window under the user's finger never oscillates, while taps,
+     * Tracks moves and free edge/corner resizes in absolute top-left screen coordinates
+     * ([MotionEvent.getRawX] / [MotionEvent.getRawY]) so moving, expanding/collapsing,
+     * or resizing the `WindowManager` window never oscillates or jumps, while taps,
      * header long-presses, and outside taps (to exit resize mode) work reliably.
      */
     private class DraggableOverlayContainer(
         context: Context,
         private val windowManager: WindowManager,
         private val params: WindowManager.LayoutParams,
-        private val onDragFinished: (rightInset: Int, topInset: Int) -> Unit,
+        private val onDragFinished: (leftPx: Int, topPx: Int) -> Unit,
         private val isResizeMode: () -> Boolean,
         private val allowVerticalResize: () -> Boolean,
         private val onSizePreview: ((widthDp: Float?, heightDp: Float?) -> Unit)?,
-        private val onSizeCommitted: ((rightInset: Int, topInset: Int) -> Unit)?,
+        private val onSizeCommitted: ((leftPx: Int, topPx: Int) -> Unit)?,
         private val onOutsideTouchInResizeMode: (() -> Unit)?,
     ) : FrameLayout(context) {
         private enum class GestureMode {
@@ -811,14 +879,22 @@ internal class FloatingCockpitOverlayController(
 
         private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop.toFloat()
         private val density = context.resources.displayMetrics.density
+        private val marginPx = (SCREEN_EDGE_MARGIN_DP * density).roundToInt()
         private var downRawX = 0f
         private var downRawY = 0f
-        private var startRightInset = 0
-        private var startTopInset = 0
+        private var startLeftPx = 0
+        private var startTopPx = 0
         private var startWidthPx = 0
         private var startHeightPx = 0
         private var pendingResizeEdges = HudResizeEdges()
         private var gestureMode = GestureMode.NONE
+
+        private fun updateWindowLayout() {
+            val copy = WindowManager.LayoutParams().apply { copyFrom(params) }
+            runCatching {
+                windowManager.updateViewLayout(this, copy)
+            }.let { }
+        }
 
         init {
             addOnLayoutChangeListener { _, left, top, right, bottom, _, _, _, _ ->
@@ -826,20 +902,21 @@ internal class FloatingCockpitOverlayController(
                 val viewWidth = (right - left).coerceAtLeast(1)
                 val viewHeight = (bottom - top).coerceAtLeast(1)
                 val bounds = windowManager.currentWindowMetrics.bounds
-                val (clampedRight, clampedTop) = clampRightDockedOverlayPosition(
-                    rightInset = params.x,
-                    topInset = params.y,
+                val (clampedLeft, clampedTop) = clampOverlayPosition(
+                    leftPx = params.x,
+                    topPx = params.y,
                     viewWidth = viewWidth,
                     viewHeight = viewHeight,
                     screenWidth = bounds.width(),
                     screenHeight = bounds.height(),
+                    marginPx = marginPx,
                 )
-                if (params.x != clampedRight || params.y != clampedTop) {
-                    params.x = clampedRight
+                if (params.x != clampedLeft || params.y != clampedTop) {
+                    params.x = clampedLeft
                     params.y = clampedTop
                     post {
                         if (isAttachedToWindow) {
-                            runCatching { windowManager.updateViewLayout(this, params) }.let { }
+                            updateWindowLayout()
                         }
                     }
                 }
@@ -859,8 +936,8 @@ internal class FloatingCockpitOverlayController(
         private fun captureDownState(ev: MotionEvent) {
             downRawX = ev.rawX
             downRawY = ev.rawY
-            startRightInset = params.x
-            startTopInset = params.y
+            startLeftPx = params.x
+            startTopPx = params.y
             startWidthPx = width.coerceAtLeast(1)
             startHeightPx = height.coerceAtLeast(1)
             pendingResizeEdges = if (isResizeMode()) {
@@ -923,20 +1000,19 @@ internal class FloatingCockpitOverlayController(
                     when (gestureMode) {
                         GestureMode.MOVE -> {
                             val bounds = windowManager.currentWindowMetrics.bounds
-                            val (clampedRight, clampedTop) = clampRightDockedOverlayPosition(
-                                rightInset = (startRightInset - dx).roundToInt(),
-                                topInset = (startTopInset + dy).roundToInt(),
+                            val (clampedLeft, clampedTop) = clampOverlayPosition(
+                                leftPx = (startLeftPx + dx).roundToInt(),
+                                topPx = (startTopPx + dy).roundToInt(),
                                 viewWidth = width.coerceAtLeast(1),
                                 viewHeight = height.coerceAtLeast(1),
                                 screenWidth = bounds.width(),
                                 screenHeight = bounds.height(),
+                                marginPx = marginPx,
                             )
-                            if (params.x != clampedRight || params.y != clampedTop) {
-                                params.x = clampedRight
+                            if (params.x != clampedLeft || params.y != clampedTop) {
+                                params.x = clampedLeft
                                 params.y = clampedTop
-                                runCatching {
-                                    windowManager.updateViewLayout(this, params)
-                                }.let { }
+                                updateWindowLayout()
                             }
                         }
                         GestureMode.RESIZE_FREE -> {
@@ -945,22 +1021,32 @@ internal class FloatingCockpitOverlayController(
                                 edges = pendingResizeEdges,
                                 startWidthPx = startWidthPx,
                                 startHeightPx = startHeightPx,
-                                startRightInset = startRightInset,
-                                startTopInset = startTopInset,
+                                startLeftPx = startLeftPx,
+                                startTopPx = startTopPx,
                                 deltaX = dx,
                                 deltaY = dy,
                                 minWidthPx = (FLOATING_HUD_MIN_WIDTH_DP * density).roundToInt(),
                                 minHeightPx = (FLOATING_HUD_MIN_HEIGHT_DP * density).roundToInt(),
                                 screenWidth = bounds.width(),
                                 screenHeight = bounds.height(),
-                                marginPx = (SCREEN_EDGE_MARGIN_DP * density).roundToInt(),
+                                marginPx = marginPx,
                             )
-                            if (params.x != result.rightInset || params.y != result.topInset) {
-                                params.x = result.rightInset
-                                params.y = result.topInset
-                                runCatching {
-                                    windowManager.updateViewLayout(this, params)
-                                }.let { }
+                            val targetHeightParam = if (allowVerticalResize()) {
+                                result.heightPx
+                            } else {
+                                WindowManager.LayoutParams.WRAP_CONTENT
+                            }
+                            if (
+                                params.x != result.leftPx ||
+                                params.y != result.topPx ||
+                                params.width != result.widthPx ||
+                                params.height != targetHeightParam
+                            ) {
+                                params.x = result.leftPx
+                                params.y = result.topPx
+                                params.width = result.widthPx
+                                params.height = targetHeightParam
+                                updateWindowLayout()
                             }
                             onSizePreview?.invoke(
                                 if (pendingResizeEdges.left || pendingResizeEdges.right) {

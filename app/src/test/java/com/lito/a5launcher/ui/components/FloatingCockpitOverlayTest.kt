@@ -75,12 +75,12 @@ class FloatingCockpitOverlayTest {
     }
 
     @Test
-    fun clampsRightDockedOverlayPositionInsideDisplayBounds() {
+    fun clampsOverlayPositionInsideDisplayBounds() {
         assertEquals(
             8 to 8,
-            clampRightDockedOverlayPosition(
-                rightInset = -50,
-                topInset = -20,
+            clampOverlayPosition(
+                leftPx = -50,
+                topPx = -20,
                 viewWidth = 472,
                 viewHeight = 440,
                 screenWidth = 1920,
@@ -90,9 +90,9 @@ class FloatingCockpitOverlayTest {
         )
         assertEquals(
             1440 to 272,
-            clampRightDockedOverlayPosition(
-                rightInset = 1800,
-                topInset = 700,
+            clampOverlayPosition(
+                leftPx = 1800,
+                topPx = 700,
                 viewWidth = 472,
                 viewHeight = 440,
                 screenWidth = 1920,
@@ -198,64 +198,64 @@ class FloatingCockpitOverlayTest {
 
     @Test
     fun computesIndependentFreeWidthAndHeightResizeFromEdgesAndCorners() {
-        // Bottom-left corner: width grows leftward independently of height growing downward.
+        // Bottom-left corner: right edge stays anchored as leftPx shifts left, height grows down.
         val corner = computeFreeResizeDrag(
             edges = HudResizeEdges(left = true, bottom = true),
             startWidthPx = 412,
             startHeightPx = 456,
-            startRightInset = 28,
-            startTopInset = 108,
+            startLeftPx = 1960,
+            startTopPx = 108,
             deltaX = -120f,
             deltaY = 60f,
-            minWidthPx = 352,
-            minHeightPx = 380,
+            minWidthPx = 372,
+            minHeightPx = 392,
             screenWidth = 2400,
             screenHeight = 896,
             marginPx = 16,
         )
         assertEquals(532, corner.widthPx)
         assertEquals(516, corner.heightPx)
-        assertEquals(28, corner.rightInset)
-        assertEquals(108, corner.topInset)
+        assertEquals(1840, corner.leftPx)
+        assertEquals(108, corner.topPx)
 
-        // Right edge: left edge stays anchored while rightInset shrinks as width grows.
+        // Right edge: leftPx stays anchored while width grows rightward.
         val rightEdge = computeFreeResizeDrag(
             edges = HudResizeEdges(right = true),
             startWidthPx = 412,
             startHeightPx = 456,
-            startRightInset = 200,
-            startTopInset = 108,
+            startLeftPx = 1600,
+            startTopPx = 108,
             deltaX = 80f,
             deltaY = 50f,
-            minWidthPx = 352,
-            minHeightPx = 380,
+            minWidthPx = 372,
+            minHeightPx = 392,
             screenWidth = 2400,
             screenHeight = 896,
             marginPx = 16,
         )
         assertEquals(492, rightEdge.widthPx)
         assertEquals(456, rightEdge.heightPx)
-        assertEquals(120, rightEdge.rightInset)
-        assertEquals(108, rightEdge.topInset)
+        assertEquals(1600, rightEdge.leftPx)
+        assertEquals(108, rightEdge.topPx)
 
-        // Top edge: bottom edge stays anchored while topInset shrinks as height grows upward.
+        // Top edge: bottom edge stays anchored while topPx shifts upward as height grows.
         val topEdge = computeFreeResizeDrag(
             edges = HudResizeEdges(top = true),
             startWidthPx = 412,
             startHeightPx = 456,
-            startRightInset = 28,
-            startTopInset = 200,
+            startLeftPx = 1960,
+            startTopPx = 200,
             deltaX = 40f,
             deltaY = -70f,
-            minWidthPx = 352,
-            minHeightPx = 380,
+            minWidthPx = 372,
+            minHeightPx = 392,
             screenWidth = 2400,
             screenHeight = 896,
             marginPx = 16,
         )
         assertEquals(412, topEdge.widthPx)
         assertEquals(526, topEdge.heightPx)
-        assertEquals(28, topEdge.rightInset)
-        assertEquals(130, topEdge.topInset)
+        assertEquals(1960, topEdge.leftPx)
+        assertEquals(130, topEdge.topPx)
     }
 }

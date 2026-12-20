@@ -67,18 +67,31 @@ private fun JSONObject.longOrNull(key: String): Long? = (opt(key) as? Number)?.t
 private const val CURRENT_TRIP_SCHEMA = 6
 private const val CURRENT_CONSUMPTION_CALIBRATION_SCHEMA = 2
 internal const val STATISTICS_PUBLISH_INTERVAL_MS = 1_000L
-internal const val STARTUP_CLIMATE_SUPPRESS_MS = 4_000L
+internal const val STARTUP_CLIMATE_SUPPRESS_MS = 8_000L
+internal const val ENGINE_TRANSITION_CLIMATE_SUPPRESS_MS = 6_000L
 
 internal fun resolveFrontClimateUpdate(
     current: VehicleClimateState,
     incoming: VehicleClimateState,
     hasHydratedFrontClimate: Boolean,
     elapsedSinceServiceStartMs: Long,
+    engineRunning: Boolean = true,
+    elapsedSinceEngineTransitionMs: Long = Long.MAX_VALUE,
 ): VehicleClimateState {
+    val suppressPowerOff = !incoming.powerOn
+    val suppressEngineTransition =
+        elapsedSinceEngineTransitionMs in 0L until ENGINE_TRANSITION_CLIMATE_SUPPRESS_MS
+    val suppressStoppedHydrationOrPowerOn = !engineRunning &&
+        (!hasHydratedFrontClimate || !current.powerOn) &&
+        incoming.powerOn
     val suppressStartupHydration = !hasHydratedFrontClimate &&
         elapsedSinceServiceStartMs in 0L until STARTUP_CLIMATE_SUPPRESS_MS &&
         !incoming.menuOn
-    val isUserAdjustment = !suppressStartupHydration &&
+    val suppressed = suppressPowerOff ||
+        suppressEngineTransition ||
+        suppressStoppedHydrationOrPowerOn ||
+        suppressStartupHydration
+    val isUserAdjustment = !suppressed &&
         (!hasHydratedFrontClimate || !incoming.sameContentAs(current) || incoming.menuOn)
     val nextInteractionSequence = if (isUserAdjustment) {
         current.interactionSequence + 1L
@@ -416,6 +429,8 @@ class TelemetryService : Service() {
     private var lastTracedWheelTrackSteps: Int? = null
     private var serviceCreatedAtElapsedMs: Long = 0L
     private var hasHydratedFrontClimate = false
+    @Volatile private var lastObservedEngineRunning = false
+    @Volatile private var lastEngineTransitionElapsedMs: Long = Long.MIN_VALUE
     private var eventCenterReceiverRegistered = false
     private val eventCenterBroadcastReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -549,14 +564,19 @@ class TelemetryService : Service() {
                                     auxiliaryActive = false,
                                 )
                             }
+                            val now = SystemClock.elapsedRealtime()
                             _rpmFlow.value = telemetry.rpm
+                            val engineRunningNow = telemetry.rpm > 0
+                            if (engineRunningNow != lastObservedEngineRunning) {
+                                lastObservedEngineRunning = engineRunningNow
+                                lastEngineTransitionElapsedMs = now
+                            }
                             _fuelFlow.value = telemetry.fuelLitres
                             _calculatedGearFlow.value = gearTelemetryCoordinator.update(
                                 rawGearType = rawGearType,
                                 speed = telemetry.speed,
                                 rpm = telemetry.rpm,
                             )
-                            val now = SystemClock.elapsedRealtime()
                             val pendingBefore = confirmedRefuelDetector.pendingConfirmation
                             val fuelDecision = confirmedRefuelDetector.observeDetailed(
                                 telemetry.speed,
@@ -1046,11 +1066,19 @@ class TelemetryService : Service() {
                 val front = TelemetryDecoder.decodeFrontClimateFrame(bytes, receivedAtMs)
                 if (front != null) {
                     val current = _climateFlow.value
+                    val lastTransitionMs = lastEngineTransitionElapsedMs
+                    val elapsedSinceEngineTransitionMs = if (lastTransitionMs == Long.MIN_VALUE) {
+                        Long.MAX_VALUE
+                    } else {
+                        (receivedAtMs - lastTransitionMs).coerceAtLeast(0L)
+                    }
                     val resolved = resolveFrontClimateUpdate(
                         current = current,
                         incoming = front,
                         hasHydratedFrontClimate = hasHydratedFrontClimate,
                         elapsedSinceServiceStartMs = receivedAtMs - serviceCreatedAtElapsedMs,
+                        engineRunning = lastObservedEngineRunning,
+                        elapsedSinceEngineTransitionMs = elapsedSinceEngineTransitionMs,
                     )
                     hasHydratedFrontClimate = true
                     if (
