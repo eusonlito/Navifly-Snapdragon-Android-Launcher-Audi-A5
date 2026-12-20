@@ -28,7 +28,7 @@ Java VM: ART 2.1.0
 OpenGL ES: 3.2
 Kernel Architecture: aarch64
 Kernel Version: 4.19.157-perf (20261119)
-Root Access: No
+Root Access: No binary `su`/`sudo` (CPU-Z reports No); native `adbd` root (`uid=0(root)`, `context=u:r:su:s0`, `ro.build.type=user`, `ro.secure=0`, `ro.debuggable=1`)
 Google Play Services: 26.26.34 (190400-945364269)
 ```
 

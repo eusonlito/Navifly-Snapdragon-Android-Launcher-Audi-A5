@@ -427,11 +427,11 @@ Análisis exacto en `EventCenter` (`EventService.java`, `MipiModeUtil.java`,
 2. **Copia de seguridad previa:**
    - Exportar viajes y logs desde la UI de `a5-launcher`; conservar aparte los
      ficheros fuente de POIs y las API keys del asistente.
-   - Con `adb` + `su` (si está disponible):
+   - Con `adb` (en este firmware `20261119GT_K_GL`, `adbd` ya corre de serie como `uid=0(root)` con `context=u:r:su:s0`, `ro.secure=0`, `ro.debuggable=1` y sin binario `su`/`sudo`, por lo que los comandos `adb shell` se ejecutan directamente como root):
      ```bash
-     adb shell "su -c 'tar -czf /sdcard/backup_a5launcher.tar.gz /data/data/com.lito.a5launcher/shared_prefs /data/data/com.lito.a5launcher/files'"
-     adb shell "su -c 'tar -czf /sdcard/backup_oem_sysvar.tar.gz /mnt/privdata1 /data/user_de/0/com.szchoiceway.providers.settings /data/user_de/0/com.szchoiceway.eventcenter/shared_prefs'"
-     adb shell "su -c 'dd if=/dev/block/by-name/privdata2 of=/sdcard/privdata2.img && dd if=/dev/block/by-name/privdata3 of=/sdcard/privdata3.img'"
+     adb shell "tar -czf /sdcard/backup_a5launcher.tar.gz /data/data/com.lito.a5launcher/shared_prefs /data/data/com.lito.a5launcher/files"
+     adb shell "tar -czf /sdcard/backup_oem_sysvar.tar.gz /mnt/privdata1 /data/user_de/0/com.szchoiceway.providers.settings /data/user_de/0/com.szchoiceway.eventcenter/shared_prefs"
+     adb shell "dd if=/dev/block/by-name/privdata2 of=/sdcard/privdata2.img && dd if=/dev/block/by-name/privdata3 of=/sdcard/privdata3.img"
      adb pull /sdcard/backup_a5launcher.tar.gz ./
      adb pull /sdcard/backup_oem_sysvar.tar.gz ./
      adb pull /sdcard/privdata2.img ./
@@ -448,3 +448,21 @@ Análisis exacto en `EventCenter` (`EventService.java`, `MipiModeUtil.java`,
    `ro.boot.slot_suffix` y `ro.build.display.id`, comprobar que `a5-launcher`
    conserva datos/POIs/viajes/telemetría y sigue como Home, validar cámara
    trasera, MMI y `bootanimation`, y retirar `update14_HdBT.zip` del USB.
+
+---
+
+## 6. Acceso root nativo vía ADB (verificado en dispositivo real)
+
+Comprobado directamente sobre el equipo físico con el firmware `20261119GT_K_GL`:
+
+- `ro.build.type=user`
+- `ro.secure=0`
+- `ro.debuggable=1`
+- `service.adb.root` vacío (`adb root` devuelve `adbd is already running as root`)
+- `which su` / `which sudo`: no instalados (por eso herramientas como CPU-Z muestran `Root Access: No`)
+- `adb shell id`: `uid=0(root) gid=0(root) ... context=u:r:su:s0`
+
+### Implicaciones técnicas
+- Toda sesión `adb shell` dispone de privilegios `root` (`u:r:su:s0`) de forma nativa sin necesidad de `su -c` ni Magisk, mientras que las aplicaciones de usuario no pueden elevar privilegios por su cuenta.
+- Permite acceso directo de lectura/escritura a `/data`, `/mnt/privdata1` (`bootanimation.zip`, `zxw_factory_config.xml`), `SysVar.db`, backups completos (`tar`/`dd`), `pm disable` a nivel sistema, concesión de permisos especiales (`WRITE_SECURE_SETTINGS`, `SYSTEM_ALERT_WINDOW`, accesibilidad) y diagnóstico en vivo de `EventCenter`, `SystemUI` y `WindowManager`.
+- Las particiones del sistema (`/system`, `/product`) siguen pudiendo estar montadas en solo lectura (`EROFS`/`dm-verity`), por lo que cualquier personalización debe priorizar `/data`, `/mnt/privdata1`, overlays RRO o permisos concedidos por ADB antes que modificar particiones de sistema.
