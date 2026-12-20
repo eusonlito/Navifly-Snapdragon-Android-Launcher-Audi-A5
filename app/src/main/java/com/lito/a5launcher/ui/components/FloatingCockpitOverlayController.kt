@@ -9,6 +9,7 @@ import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
+import android.view.ViewTreeObserver
 import android.view.WindowManager
 import android.widget.FrameLayout
 import androidx.activity.OnBackPressedDispatcher
@@ -326,6 +327,8 @@ internal class FloatingCockpitOverlayController(
 
     private var hudActive = false
     private var hudWindow: AttachedOverlayWindow? = null
+    private val pendingSwapOldWindows = mutableListOf<AttachedOverlayWindow>()
+    private var hudMovedSinceLastAnchor = false
     private var modalWindow: AttachedOverlayWindow? = null
     private var currentModalKind = FloatingModalKind.NONE
 
@@ -475,20 +478,56 @@ internal class FloatingCockpitOverlayController(
     }
 
     /**
-     * Re-attaches the overlay root view in-place so Android 14's `WindowState`
-     * resets `mLastFrame = mFrame` at the current coordinates. Without this,
-     * `WindowManager` leaves `mLastFrame` at the pre-drag coordinates and plays a
-     * cross-screen `MoveAnimationSpec` jump the next time the window changes size
-     * (e.g. expanding after dragging while collapsed).
+     * Replaces the HUD overlay window double-buffered: attaches the replacement window
+     * at the exact target coordinates first (`mLastFrame == mFrame`, preventing Android 14's
+     * cross-screen `MoveAnimationSpec`) and detaches the old window only after the new
+     * surface has drawn its first frame, eliminating any disappear/reappear blink.
      */
-    private fun reanchorOverlayWindow(window: AttachedOverlayWindow) {
-        val copy = WindowManager.LayoutParams().apply { copyFrom(window.params) }
-        try {
-            windowManager.removeViewImmediate(window.rootView)
-            windowManager.addView(window.rootView, copy)
-        } catch (e: Exception) {
-            Log.e(TAG, "Failed to reanchor floating cockpit overlay: ${e.message}")
+    private fun swapHudDockWindow(leftPx: Int, topPx: Int) {
+        val oldWindow = hudWindow ?: return
+        flushPendingSwapWindows()
+        hudWindow = null
+        val replacement = buildAndAttachHudDockWindow(
+            explicitLeftPx = leftPx,
+            explicitTopPx = topPx,
+        )
+        if (replacement == null) {
+            hudWindow = oldWindow
+            return
         }
+        hudWindow = replacement
+        hudMovedSinceLastAnchor = false
+        pendingSwapOldWindows.add(oldWindow)
+        val root = replacement.rootView
+        var detached = false
+        val finishDetach = {
+            if (!detached) {
+                detached = true
+                if (pendingSwapOldWindows.remove(oldWindow)) {
+                    oldWindow.detach(windowManager)
+                }
+            }
+        }
+        val listener = object : ViewTreeObserver.OnDrawListener {
+            override fun onDraw() {
+                root.post {
+                    if (root.viewTreeObserver.isAlive) {
+                        root.viewTreeObserver.removeOnDrawListener(this)
+                    }
+                    finishDetach()
+                }
+            }
+        }
+        root.viewTreeObserver.addOnDrawListener(listener)
+        // Safety fallback in case the replacement window is detached before drawing.
+        root.postDelayed({ finishDetach() }, 120L)
+    }
+
+    private fun flushPendingSwapWindows() {
+        if (pendingSwapOldWindows.isEmpty()) return
+        val snapshot = pendingSwapOldWindows.toList()
+        pendingSwapOldWindows.clear()
+        snapshot.forEach { it.detach(windowManager) }
     }
 
     private fun saveHudPosition(leftPx: Int, topPx: Int) {
@@ -513,6 +552,15 @@ internal class FloatingCockpitOverlayController(
 
     private fun attachHudDockIfNeeded() {
         if (hudWindow != null || !Settings.canDrawOverlays(context)) return
+        hudWindow = buildAndAttachHudDockWindow(explicitLeftPx = null, explicitTopPx = null)
+        hudMovedSinceLastAnchor = false
+    }
+
+    private fun buildAndAttachHudDockWindow(
+        explicitLeftPx: Int?,
+        explicitTopPx: Int?,
+    ): AttachedOverlayWindow? {
+        if (!Settings.canDrawOverlays(context)) return null
         val bounds = windowManager.currentWindowMetrics.bounds
         val density = context.resources.displayMetrics.density
         val denseVertical = (bounds.height() / density) < 400f
@@ -534,25 +582,15 @@ internal class FloatingCockpitOverlayController(
         val defaultLeftPx = (bounds.width() - initialWidthPx - defaultRightMarginPx).coerceAtLeast(marginPx)
         val defaultTopPx = (DEFAULT_TOP_MARGIN_DP * density).roundToInt()
 
-        val savedLeft = prefs.getInt(FLOATING_HUD_LEFT_PX_KEY, UNSET_POSITION)
-        val savedLegacyRight = prefs.getInt(FLOATING_HUD_LEGACY_RIGHT_INSET_KEY, UNSET_POSITION)
-        val savedTop = prefs.getInt(FLOATING_HUD_TOP_INSET_KEY, UNSET_POSITION)
-        val rawLeft = when {
-            savedLeft != UNSET_POSITION -> savedLeft
-            savedLegacyRight != UNSET_POSITION -> bounds.width() - savedLegacyRight - initialWidthPx
-            else -> UNSET_POSITION
-        }
         val estimatedAttachHeightPx = if (hudExpandedFlow.value) {
             initialExpandedHeightPx
         } else {
             (84f * density * computeHudContentScale(initialSize.widthDp, initialSize.heightDp)).roundToInt()
         }
-        val (initialLeftPx, initialTopPx) = if (
-            rawLeft != UNSET_POSITION && savedTop != UNSET_POSITION
-        ) {
+        val (initialLeftPx, initialTopPx) = if (explicitLeftPx != null && explicitTopPx != null) {
             clampOverlayPosition(
-                leftPx = rawLeft,
-                topPx = savedTop,
+                leftPx = explicitLeftPx,
+                topPx = explicitTopPx,
                 viewWidth = initialWidthPx,
                 viewHeight = estimatedAttachHeightPx,
                 screenWidth = bounds.width(),
@@ -560,7 +598,27 @@ internal class FloatingCockpitOverlayController(
                 marginPx = marginPx,
             )
         } else {
-            defaultLeftPx to defaultTopPx
+            val savedLeft = prefs.getInt(FLOATING_HUD_LEFT_PX_KEY, UNSET_POSITION)
+            val savedLegacyRight = prefs.getInt(FLOATING_HUD_LEGACY_RIGHT_INSET_KEY, UNSET_POSITION)
+            val savedTop = prefs.getInt(FLOATING_HUD_TOP_INSET_KEY, UNSET_POSITION)
+            val rawLeft = when {
+                savedLeft != UNSET_POSITION -> savedLeft
+                savedLegacyRight != UNSET_POSITION -> bounds.width() - savedLegacyRight - initialWidthPx
+                else -> UNSET_POSITION
+            }
+            if (rawLeft != UNSET_POSITION && savedTop != UNSET_POSITION) {
+                clampOverlayPosition(
+                    leftPx = rawLeft,
+                    topPx = savedTop,
+                    viewWidth = initialWidthPx,
+                    viewHeight = estimatedAttachHeightPx,
+                    screenWidth = bounds.width(),
+                    screenHeight = bounds.height(),
+                    marginPx = marginPx,
+                )
+            } else {
+                defaultLeftPx to defaultTopPx
+            }
         }
 
         val initialFlags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
@@ -586,12 +644,13 @@ internal class FloatingCockpitOverlayController(
             windowAnimations = 0
         }
 
+        val windowExpandedFlow = MutableStateFlow(hudExpandedFlow.value)
         val attached = createOverlayWindow(
             params = params,
             draggable = true,
             onPositionSaved = { leftPx, topPx ->
                 saveHudPosition(leftPx, topPx)
-                hudWindow?.let { reanchorOverlayWindow(it) }
+                hudMovedSinceLastAnchor = true
             },
             isResizeMode = { hudResizeModeFlow.value },
             allowVerticalResize = { hudExpandedFlow.value },
@@ -617,7 +676,7 @@ internal class FloatingCockpitOverlayController(
         ) {
             val tokens = homeTokensFor(HomeTheme.MAP, dark = true)
             CompositionLocalProvider(LocalHomeTokens provides tokens) {
-                val expanded by hudExpandedFlow.collectAsState()
+                val expanded by windowExpandedFlow.collectAsState()
                 val hudSize by hudSizeFlow.collectAsState()
                 val resizeMode by hudResizeModeFlow.collectAsState()
                 val rpm by rpmFlow.collectAsState()
@@ -654,7 +713,8 @@ internal class FloatingCockpitOverlayController(
                     vehicleLights = vehicleLights,
                     onToggleExpanded = {
                         val next = !hudExpandedFlow.value
-                        hudWindow?.let { window ->
+                        val window = hudWindow
+                        if (window != null) {
                             val currentBounds = windowManager.currentWindowMetrics.bounds
                             val currentDensity = context.resources.displayMetrics.density
                             val currentMarginPx = (SCREEN_EDGE_MARGIN_DP * currentDensity).roundToInt()
@@ -676,26 +736,37 @@ internal class FloatingCockpitOverlayController(
                             )
                             val positionChanged =
                                 window.params.x != clampedLeft || window.params.y != clampedTop
-                            window.params.x = clampedLeft
-                            window.params.y = clampedTop
-                            window.params.width = targetWidthPx
-                            window.params.height = if (next) {
-                                targetHeightPx
-                            } else {
-                                WindowManager.LayoutParams.WRAP_CONTENT
-                            }
                             if (positionChanged) {
-                                reanchorOverlayWindow(window)
                                 saveHudPosition(clampedLeft, clampedTop)
-                            } else {
-                                applyOverlayWindowLayout(window.rootView, window.params)
                             }
+                            hudExpandedFlow.value = next
+                            prefs.edit { putBoolean(FLOATING_HUD_EXPANDED_KEY, next) }
+                            if (hudMovedSinceLastAnchor || positionChanged) {
+                                swapHudDockWindow(clampedLeft, clampedTop)
+                            } else {
+                                window.params.x = clampedLeft
+                                window.params.y = clampedTop
+                                window.params.width = targetWidthPx
+                                window.params.height = if (next) {
+                                    targetHeightPx
+                                } else {
+                                    WindowManager.LayoutParams.WRAP_CONTENT
+                                }
+                                applyOverlayWindowLayout(window.rootView, window.params)
+                                windowExpandedFlow.value = next
+                            }
+                        } else {
+                            hudExpandedFlow.value = next
+                            prefs.edit { putBoolean(FLOATING_HUD_EXPANDED_KEY, next) }
                         }
-                        hudExpandedFlow.value = next
-                        prefs.edit { putBoolean(FLOATING_HUD_EXPANDED_KEY, next) }
                     },
                     onToggleResizeMode = {
-                        hudResizeModeFlow.value = !hudResizeModeFlow.value
+                        val nextResize = !hudResizeModeFlow.value
+                        hudResizeModeFlow.value = nextResize
+                        val window = hudWindow
+                        if (nextResize && hudMovedSinceLastAnchor && window != null) {
+                            swapHudDockWindow(window.params.x, window.params.y)
+                        }
                     },
                     onClose = {
                         hudResizeModeFlow.value = false
@@ -704,10 +775,10 @@ internal class FloatingCockpitOverlayController(
                 )
             }
         }
-        hudWindow = attached
         if (currentModalKind != FloatingModalKind.NONE) {
-            hudWindow?.rootView?.visibility = View.GONE
+            attached?.rootView?.visibility = View.GONE
         }
+        return attached
     }
 
     private fun updateHudSize(
@@ -737,8 +808,10 @@ internal class FloatingCockpitOverlayController(
     }
 
     private fun detachHudDock() {
+        flushPendingSwapWindows()
         hudWindow?.detach(windowManager)
         hudWindow = null
+        hudMovedSinceLastAnchor = false
     }
 
     private fun syncModalWindow() {
