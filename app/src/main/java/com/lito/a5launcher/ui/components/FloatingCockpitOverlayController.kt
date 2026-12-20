@@ -474,6 +474,23 @@ internal class FloatingCockpitOverlayController(
         }.let { }
     }
 
+    /**
+     * Re-attaches the overlay root view in-place so Android 14's `WindowState`
+     * resets `mLastFrame = mFrame` at the current coordinates. Without this,
+     * `WindowManager` leaves `mLastFrame` at the pre-drag coordinates and plays a
+     * cross-screen `MoveAnimationSpec` jump the next time the window changes size
+     * (e.g. expanding after dragging while collapsed).
+     */
+    private fun reanchorOverlayWindow(window: AttachedOverlayWindow) {
+        val copy = WindowManager.LayoutParams().apply { copyFrom(window.params) }
+        try {
+            windowManager.removeViewImmediate(window.rootView)
+            windowManager.addView(window.rootView, copy)
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to reanchor floating cockpit overlay: ${e.message}")
+        }
+    }
+
     private fun saveHudPosition(leftPx: Int, topPx: Int) {
         prefs.edit {
             putInt(FLOATING_HUD_LEFT_PX_KEY, leftPx)
@@ -574,6 +591,7 @@ internal class FloatingCockpitOverlayController(
             draggable = true,
             onPositionSaved = { leftPx, topPx ->
                 saveHudPosition(leftPx, topPx)
+                hudWindow?.let { reanchorOverlayWindow(it) }
             },
             isResizeMode = { hudResizeModeFlow.value },
             allowVerticalResize = { hudExpandedFlow.value },
@@ -666,9 +684,11 @@ internal class FloatingCockpitOverlayController(
                             } else {
                                 WindowManager.LayoutParams.WRAP_CONTENT
                             }
-                            applyOverlayWindowLayout(window.rootView, window.params)
                             if (positionChanged) {
+                                reanchorOverlayWindow(window)
                                 saveHudPosition(clampedLeft, clampedTop)
+                            } else {
+                                applyOverlayWindowLayout(window.rootView, window.params)
                             }
                         }
                         hudExpandedFlow.value = next
@@ -805,7 +825,7 @@ internal class FloatingCockpitOverlayController(
     ): AttachedOverlayWindow? {
         val lifecycleOwner = OverlayLifecycleOwner()
         val composeView = ComposeView(context).apply {
-            setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindow)
+            setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
             setViewTreeLifecycleOwner(lifecycleOwner)
             setViewTreeSavedStateRegistryOwner(lifecycleOwner)
             setViewTreeViewModelStoreOwner(lifecycleOwner)
