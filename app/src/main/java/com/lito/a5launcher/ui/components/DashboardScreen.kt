@@ -255,6 +255,8 @@ fun DashboardScreen(
         context.getSharedPreferences("launcher_settings", android.content.Context.MODE_PRIVATE)
     }
     var showApps by remember { mutableStateOf(false) }
+    var appsSplitPickerMode by remember { mutableStateOf(false) }
+    var appsOpenedDirectlyForSplit by remember { mutableStateOf(false) }
     var showLauncherSettings by remember { mutableStateOf(false) }
     var statisticsPanel by remember { mutableStateOf<StatisticsPanelScope?>(null) }
     var showManualPartialResetConfirmation by remember { mutableStateOf(false) }
@@ -637,10 +639,18 @@ fun DashboardScreen(
         HomeActions(
             onNavigation = launchNavigation,
             onAssistant = { currentStartAssistantTurn() },
-            onApps = { showApps = true },
+            onApps = {
+                appsSplitPickerMode = false
+                appsOpenedDirectlyForSplit = false
+                showApps = true
+            },
             onLauncherSettings = { showLauncherSettings = true },
             onDeviceSettings = viewModel::launchSettings,
-            onRecents = viewModel::openRecentApps,
+            onRecents = {
+                appsSplitPickerMode = true
+                appsOpenedDirectlyForSplit = true
+                showApps = true
+            },
             onMmi = viewModel::launchOriginalMMI,
             onStatistics = { scope ->
                 statisticsPanel = toggleStatisticsPanel(current = statisticsPanel, requested = scope)
@@ -817,7 +827,14 @@ fun DashboardScreen(
                     headerHeight = commandBarHeight,
                     darkModeActive = darkModeActive,
                     inMultiWindowMode = inMultiWindowMode,
-                    onClose = { showApps = false },
+                    splitPickerMode = appsSplitPickerMode,
+                    openedDirectlyForSplit = appsOpenedDirectlyForSplit,
+                    onSplitPickerModeChanged = { appsSplitPickerMode = it },
+                    onClose = {
+                        showApps = false
+                        appsSplitPickerMode = false
+                        appsOpenedDirectlyForSplit = false
+                    },
                     onLaunch = {
                         viewModel.launchApp(
                             packageName = it,
@@ -825,9 +842,13 @@ fun DashboardScreen(
                             hostContext = context,
                         )
                         showApps = false
+                        appsSplitPickerMode = false
+                        appsOpenedDirectlyForSplit = false
                     },
                     onLaunchSplitWithApp = { pkg, label ->
                         showApps = false
+                        appsSplitPickerMode = false
+                        appsOpenedDirectlyForSplit = false
                         viewModel.launchSplitScreenWithApp(pkg, label)
                     },
                     onAppInfo = viewModel::openAppInfo,
@@ -2071,12 +2092,14 @@ private fun AppsOverlay(
     headerHeight: androidx.compose.ui.unit.Dp,
     darkModeActive: Boolean,
     inMultiWindowMode: Boolean,
+    splitPickerMode: Boolean,
+    openedDirectlyForSplit: Boolean,
+    onSplitPickerModeChanged: (Boolean) -> Unit,
     onClose: () -> Unit,
     onLaunch: (String) -> Unit,
     onLaunchSplitWithApp: (packageName: String, label: String) -> Unit,
     onAppInfo: (String) -> Unit,
 ) {
-    var splitPickerMode by remember(inMultiWindowMode) { mutableStateOf(false) }
     val orderedApps = remember(apps, preferredNavPackage, splitPickerMode, inMultiWindowMode) {
         if (splitPickerMode || inMultiWindowMode) {
             val preferred = apps.filter { it.packageName == preferredNavPackage }
@@ -2100,7 +2123,11 @@ private fun AppsOverlay(
             headerHeight = headerHeight,
             darkModeActive = darkModeActive,
             onClose = {
-                if (splitPickerMode) splitPickerMode = false else onClose()
+                if (splitPickerMode && !openedDirectlyForSplit) {
+                    onSplitPickerModeChanged(false)
+                } else {
+                    onClose()
+                }
             },
             trailing = {
                 if (!inMultiWindowMode) {
@@ -2110,7 +2137,13 @@ private fun AppsOverlay(
                             text = stringResource(R.string.launcher_apps_split_cancel),
                             icon = SettingsIcons.Close,
                             controlHeight = 40.dp,
-                            onClick = { splitPickerMode = false },
+                            onClick = {
+                                if (openedDirectlyForSplit) {
+                                    onClose()
+                                } else {
+                                    onSplitPickerModeChanged(false)
+                                }
+                            },
                         )
                     } else {
                         SettingsActionButton(
@@ -2118,7 +2151,7 @@ private fun AppsOverlay(
                             icon = SettingsIcons.Layers,
                             controlHeight = 40.dp,
                             prominent = true,
-                            onClick = { splitPickerMode = true },
+                            onClick = { onSplitPickerModeChanged(true) },
                         )
                     }
                 }
@@ -2150,7 +2183,6 @@ private fun AppsOverlay(
                         highlighted = splitPickerMode && app.packageName == preferredNavPackage,
                         onClick = {
                             if (splitPickerMode) {
-                                splitPickerMode = false
                                 onLaunchSplitWithApp(app.packageName, app.label)
                             } else {
                                 onLaunch(app.packageName)

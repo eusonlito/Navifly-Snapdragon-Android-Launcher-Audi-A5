@@ -32,6 +32,7 @@ internal data class AdbWifiState(
     val localIpAddress: String? = null,
     val trustedSsid: String? = null,
     val endpoint: String? = null,
+    val detectedPort: Int? = null,
     val portLookupTimedOut: Boolean = false,
 ) {
     val connectedToTrustedWifi: Boolean
@@ -123,6 +124,7 @@ internal class AdbWifiAutoController(
     @Volatile private var latestSsid: String? = null
     @Volatile private var latestIp: String? = null
     @Volatile private var latestEndpoint: String? = null
+    @Volatile private var latestPort: Int? = null
     @Volatile private var portLookupTimedOut = false
     private var networkCallbackRegistered = false
     private var settingsObserverRegistered = false
@@ -154,6 +156,7 @@ internal class AdbWifiAutoController(
                 latestSsid = null
                 latestIp = null
                 latestEndpoint = null
+                latestPort = null
                 portLookupTimedOut = false
                 publishState()
             }
@@ -165,6 +168,7 @@ internal class AdbWifiAutoController(
             val enabled = readAdbWifiEnabled()
             if (!enabled) {
                 latestEndpoint = null
+                latestPort = null
                 portLookupTimedOut = false
                 cancelScheduledProbes()
             }
@@ -223,6 +227,7 @@ internal class AdbWifiAutoController(
         }.getOrDefault(false)
         if (!enabled) {
             latestEndpoint = null
+            latestPort = null
             portLookupTimedOut = false
             cancelScheduledProbes()
         }
@@ -302,6 +307,7 @@ internal class AdbWifiAutoController(
             localIpAddress = latestIp,
             trustedSsid = readTrustedSsid(),
             endpoint = if (enabled) latestEndpoint else null,
+            detectedPort = if (enabled) latestPort else null,
             portLookupTimedOut = enabled && latestEndpoint == null && portLookupTimedOut,
         )
     }
@@ -349,12 +355,14 @@ internal class AdbWifiAutoController(
     }.getOrNull()
 
     private fun tryReadEndpointFromSystemProperties(): Boolean {
-        val endpoint = resolveAdbEndpointFromProperties(
-            localIp = latestIp,
-            tlsPortRaw = readSystemProperty(PROP_ADB_TLS_PORT),
-            tcpPortRaw = readSystemProperty(PROP_ADB_TCP_PORT),
-        ) ?: return false
-        latestEndpoint = endpoint
+        val port = parseAdbPort(readSystemProperty(PROP_ADB_TLS_PORT))
+            ?: parseAdbPort(readSystemProperty(PROP_ADB_TCP_PORT))
+            ?: return false
+        latestPort = port
+        val endpoint = formatAdbEndpoint(latestIp, port)
+        if (endpoint != null) {
+            latestEndpoint = endpoint
+        }
         portLookupTimedOut = false
         publishState()
         return true
@@ -434,6 +442,7 @@ internal class AdbWifiAutoController(
                                     else -> null
                                 }
                                 formatAdbEndpoint(matchedHost, port)?.let { endpoint ->
+                                    latestPort = port
                                     latestEndpoint = endpoint
                                     portLookupTimedOut = false
                                     publishState()

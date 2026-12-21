@@ -76,7 +76,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 private const val ADB_LOCAL_HOST = "127.0.0.1"
-private const val ADB_DEFAULT_PORT = "5555"
 private const val ADB_LOCAL_PORT_PREF_KEY = "adb_local_port"
 private const val MAX_SCRIPT_BYTES = 256 * 1024
 private const val MAX_CONSOLE_LINES = 4_000
@@ -140,9 +139,15 @@ internal fun AdbConsoleLogsPanel(
         onDispose { onStopAdbEndpointDiscovery() }
     }
 
-    val portFieldState = rememberTextFieldState(
-        initialText = prefs.getString(ADB_LOCAL_PORT_PREF_KEY, ADB_DEFAULT_PORT) ?: ADB_DEFAULT_PORT,
-    )
+    val detectedWifiPort = remember(adbWifiState.detectedPort, adbWifiState.endpoint) {
+        adbWifiState.detectedPort ?: parseAdbPort(adbWifiState.endpoint?.substringAfterLast(':'))
+    }
+    val initialPort = remember {
+        detectedWifiPort?.toString()
+            ?: prefs.getString(ADB_LOCAL_PORT_PREF_KEY, null)?.takeUnless { it == "5555" }
+            ?: ""
+    }
+    val portFieldState = rememberTextFieldState(initialText = initialPort)
     val portText = portFieldState.text.toString()
     var status by remember { mutableStateOf(AdbConnectionStatus.IDLE) }
     var statusDetail by remember { mutableStateOf("") }
@@ -151,8 +156,14 @@ internal fun AdbConsoleLogsPanel(
     val consoleLines = remember { mutableStateListOf<AdbConsoleLine>() }
     val listState = rememberLazyListState()
 
-    val detectedWifiPort = remember(adbWifiState.endpoint) {
-        parseAdbPort(adbWifiState.endpoint?.substringAfterLast(':'))
+    LaunchedEffect(detectedWifiPort) {
+        if (detectedWifiPort != null && status != AdbConnectionStatus.BUSY) {
+            val portStr = detectedWifiPort.toString()
+            if (portFieldState.text.toString() != portStr) {
+                portFieldState.setTextAndPlaceCursorAtEnd(portStr)
+                prefs.edit { putString(ADB_LOCAL_PORT_PREF_KEY, portStr) }
+            }
+        }
     }
 
     LaunchedEffect(portFieldState) {
@@ -435,14 +446,9 @@ internal fun AdbConsoleLogsPanel(
                                 modifier = Modifier.fillMaxWidth(),
                             )
                         }
-                        AdbPortPresetChip(
-                            label = ADB_DEFAULT_PORT,
-                            selected = portText == ADB_DEFAULT_PORT,
-                            onClick = { updatePort(ADB_DEFAULT_PORT) },
-                        )
-                        if (detectedWifiPort != null && detectedWifiPort.toString() != ADB_DEFAULT_PORT) {
+                        if (detectedWifiPort != null) {
                             AdbPortPresetChip(
-                                label = detectedWifiPort.toString(),
+                                label = stringResource(R.string.adb_console_auto_port_chip, detectedWifiPort),
                                 selected = portText == detectedWifiPort.toString(),
                                 onClick = { updatePort(detectedWifiPort.toString()) },
                             )
@@ -567,23 +573,15 @@ internal fun AdbConsoleLogsPanel(
                         .padding(12.dp),
                 ) {
                     if (consoleLines.isEmpty()) {
-                        Column(
+                        Box(
                             modifier = Modifier.fillMaxSize(),
-                            verticalArrangement = Arrangement.Center,
+                            contentAlignment = Alignment.Center,
                         ) {
                             Text(
                                 text = stringResource(R.string.adb_console_empty_hint),
                                 color = SettingsPalette.MutedText,
                                 fontSize = 11.5.sp,
                                 lineHeight = 16.sp,
-                            )
-                            Spacer(Modifier.height(10.dp))
-                            Text(
-                                text = stringResource(R.string.adb_console_setup_hint),
-                                color = SettingsPalette.SubtleText,
-                                fontSize = 10.sp,
-                                lineHeight = 14.sp,
-                                fontFamily = FontFamily.Monospace,
                             )
                         }
                     } else {

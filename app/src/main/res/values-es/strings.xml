@@ -532,10 +532,10 @@
     <string name="system_adb_wifi_view_port">Ver puerto</string>
     <string name="system_adb_wifi_open_settings">Ajustes</string>
     <string name="split_cockpit_name">A5 Cockpit Split</string>
-    <string name="launcher_apps_split_screen">Pantalla dividida 20/80</string>
-    <string name="launcher_apps_split_pick_title" formatted="false">Pantalla dividida · Elige app (80%)</string>
+    <string name="launcher_apps_split_screen">Pantalla dividida</string>
+    <string name="launcher_apps_split_pick_title">Pantalla dividida · Elige aplicación</string>
     <string name="launcher_apps_split_cancel">Cancelar</string>
-    <string name="split_screen_change_app" formatted="false">App 80%</string>
+    <string name="split_screen_change_app">Cambiar aplicación</string>
     <string name="split_screen_exit">Salir</string>
     <string name="logs_subpanel_adb">ADB</string>
     <string name="adb_console_runner_title">Comandos ADB</string>
@@ -560,6 +560,6 @@
     <string name="adb_console_run_nonzero">Finalizado con código %1$d</string>
     <string name="adb_console_export_ok">Salida ADB guardada correctamente</string>
     <string name="adb_console_export_failed">No se ha podido guardar la salida ADB</string>
-    <string name="adb_console_empty_hint">Selecciona un fichero de comandos (.sh / .txt) para ejecutarlo por ADB local y guardar la salida en almacenamiento.</string>
-    <string name="adb_console_setup_hint">Activar puerto fijo 5555 una sola vez desde Termux/ADB:\nadb shell \'setprop persist.adb.tcp.port 5555; setprop service.adb.tcp.port 5555; stop adbd; start adbd\'</string>
+    <string name="adb_console_empty_hint">Activa ADB Wi-Fi arriba (el puerto se detecta automáticamente), selecciona un fichero de comandos (.sh / .txt) para ejecutarlo por ADB y guarda la salida.</string>
+    <string name="adb_console_auto_port_chip">Auto %1$d</string>
 </resources>

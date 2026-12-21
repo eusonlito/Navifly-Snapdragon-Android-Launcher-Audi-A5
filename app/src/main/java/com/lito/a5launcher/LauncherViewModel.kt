@@ -292,13 +292,10 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     }
 
     /**
-     * Orchestrates 20/80 split-screen with A5 Cockpit on the left (20%) and the chosen app
-     * on the right (80%):
-     * 1. Ensures AccessibilityService is bound (recovering automatically if `WRITE_SECURE_SETTINGS`
-     *    is granted).
-     * 2. Opens `SplitCockpitActivity` directly (without pre-flashing the target app) and checks
-     *    if the target app is already present in Recents; only launches the target app once as a
-     *    fallback if it is missing from Recents.
+     * Orchestrates split-screen with A5 Cockpit on the left and the chosen app on the right
+     * without requiring ADB: ensures `RecentAppsAccessibilityService` is bound, opens
+     * `SplitCockpitActivity`, pairs with the chosen app in Recents (skipping any prelaunch if
+     * already present), and slides the split divider to the compact left cockpit ratio.
      */
     fun launchSplitScreenWithApp(packageName: String, label: String) {
         viewModelScope.launch(Dispatchers.Main) {
