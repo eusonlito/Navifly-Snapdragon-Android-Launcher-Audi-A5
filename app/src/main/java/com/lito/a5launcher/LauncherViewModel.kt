@@ -253,7 +253,11 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    fun launchApp(packageName: String, adjacent: Boolean = false) {
+    fun launchApp(
+        packageName: String,
+        adjacent: Boolean = false,
+        hostContext: Context? = null,
+    ) {
         viewModelScope.launch(Dispatchers.Main) {
             try {
                 val launchIntent = context.packageManager.getLaunchIntentForPackage(packageName)
@@ -262,7 +266,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                     if (adjacent) {
                         launchIntent.addFlags(Intent.FLAG_ACTIVITY_LAUNCH_ADJACENT)
                     }
-                    context.startActivity(launchIntent)
+                    val starter = hostContext ?: context
+                    starter.startActivity(launchIntent)
                 } else {
                     Log.e(TAG, "Unable to get launch intent for package: $packageName")
                 }
@@ -351,7 +356,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    fun launchWaze(adjacent: Boolean = false) {
+    fun launchWaze(adjacent: Boolean = false, hostContext: Context? = null) {
         val startedAt = SystemClock.elapsedRealtime()
         if (navigationLaunchJob?.isActive == true || !navigationLaunchGate.tryAcquire(startedAt)) return
         _navigationLaunchLocked.value = true
@@ -372,7 +377,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                     if (adjacent) {
                         intent.addFlags(Intent.FLAG_ACTIVITY_LAUNCH_ADJACENT)
                     }
-                    context.startActivity(intent)
+                    val starter = hostContext ?: context
+                    starter.startActivity(intent)
                 } else {
                     Log.e(TAG, "Configured navigation app is unavailable: $navPackage")
                 }

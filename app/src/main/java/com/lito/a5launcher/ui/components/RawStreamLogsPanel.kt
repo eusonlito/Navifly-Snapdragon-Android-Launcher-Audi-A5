@@ -49,6 +49,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.edit
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.lito.a5launcher.AdbWifiState
 import com.lito.a5launcher.R
 import com.lito.a5launcher.functional.FunctionalEventLogAccess
 import com.lito.a5launcher.functional.RawEventStreamSnapshot
@@ -65,6 +66,7 @@ private const val LOGS_SUBPANEL_PREF_KEY = "logs_subpanel"
 internal enum class LogsSubPanel {
     FUNCTIONAL,
     RAW_STREAM,
+    ADB,
 }
 
 internal fun parseLogsSubPanel(name: String?): LogsSubPanel =
@@ -72,12 +74,19 @@ internal fun parseLogsSubPanel(name: String?): LogsSubPanel =
 
 /**
  * Multi-subpanel container for the Settings -> Logs tab.
- * Houses the functional event journal alongside diagnostic raw stream capture
- * and is structured so additional diagnostic subpanels can be added cleanly.
+ * Houses the functional event journal, raw telemetry stream capture,
+ * and local ADB Wi-Fi / script runner console.
  */
 @Composable
 internal fun LogsSettingsPanel(
     access: FunctionalEventLogAccess?,
+    adbWifiState: AdbWifiState,
+    onSetAdbWifiEnabled: (Boolean) -> Unit,
+    onSaveCurrentWifiAsTrustedAdb: () -> Unit,
+    onClearTrustedAdbWifi: () -> Unit,
+    onRefreshAdbWifiState: () -> Unit,
+    onStartAdbEndpointDiscovery: () -> Unit,
+    onStopAdbEndpointDiscovery: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -99,6 +108,7 @@ internal fun LogsSettingsPanel(
 
     val functionalLabel = stringResource(R.string.logs_subpanel_functional)
     val rawStreamLabel = stringResource(R.string.logs_subpanel_raw_stream)
+    val adbLabel = stringResource(R.string.logs_subpanel_adb)
 
     Column(modifier.fillMaxSize()) {
         Row(
@@ -115,10 +125,11 @@ internal fun LogsSettingsPanel(
                     when (panel) {
                         LogsSubPanel.FUNCTIONAL -> functionalLabel
                         LogsSubPanel.RAW_STREAM -> rawStreamLabel
+                        LogsSubPanel.ADB -> adbLabel
                     }
                 },
                 controlHeight = SettingsDimensions.SelectorHeight,
-                modifier = Modifier.width(420.dp),
+                modifier = Modifier.width(540.dp),
                 onSelected = { selectedSubPanel = it },
             )
             if (rawSnapshot?.recording == true) {
@@ -162,6 +173,16 @@ internal fun LogsSettingsPanel(
                 )
                 LogsSubPanel.RAW_STREAM -> RawStreamLogsPanel(
                     access = access,
+                    modifier = Modifier.fillMaxSize(),
+                )
+                LogsSubPanel.ADB -> AdbConsoleLogsPanel(
+                    adbWifiState = adbWifiState,
+                    onSetAdbWifiEnabled = onSetAdbWifiEnabled,
+                    onSaveCurrentWifiAsTrustedAdb = onSaveCurrentWifiAsTrustedAdb,
+                    onClearTrustedAdbWifi = onClearTrustedAdbWifi,
+                    onRefreshAdbWifiState = onRefreshAdbWifiState,
+                    onStartAdbEndpointDiscovery = onStartAdbEndpointDiscovery,
+                    onStopAdbEndpointDiscovery = onStopAdbEndpointDiscovery,
                     modifier = Modifier.fillMaxSize(),
                 )
             }

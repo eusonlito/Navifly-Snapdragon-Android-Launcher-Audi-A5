@@ -534,4 +534,29 @@
     <string name="launcher_apps_split_cancel">Cancel</string>
     <string name="split_screen_change_app" formatted="false">App 80%</string>
     <string name="split_screen_exit">Exit</string>
+    <string name="logs_subpanel_adb">ADB</string>
+    <string name="adb_console_runner_title">ADB Commands</string>
+    <string name="adb_console_output_title">ADB Output</string>
+    <string name="adb_console_test">Test</string>
+    <string name="adb_console_run_file">Run File</string>
+    <string name="adb_console_save_output">Save Output</string>
+    <string name="adb_console_clear">Clear</string>
+    <string name="adb_console_status_idle">Ready</string>
+    <string name="adb_console_status_busy">Running</string>
+    <string name="adb_console_status_ok">Connected</string>
+    <string name="adb_console_status_error">Error</string>
+    <string name="adb_console_invalid_port">Enter a valid ADB port (1–65535).</string>
+    <string name="adb_console_connecting">Connecting to port %1$d…</string>
+    <string name="adb_console_connected_toast">ADB connected: %1$s</string>
+    <string name="adb_console_connect_failed">Could not connect to local ADB.</string>
+    <string name="adb_console_running_file">Running %1$s…</string>
+    <string name="adb_console_read_failed">Could not read the selected file.</string>
+    <string name="adb_console_file_too_large">The selected command file is too large.</string>
+    <string name="adb_console_finished_code">Finished (exit %1$d)</string>
+    <string name="adb_console_run_ok">Script completed (exit %1$d)</string>
+    <string name="adb_console_run_nonzero">Script finished with code %1$d</string>
+    <string name="adb_console_export_ok">ADB output saved successfully</string>
+    <string name="adb_console_export_failed">Could not save the ADB output</string>
+    <string name="adb_console_empty_hint">Select a command file (.sh / .txt) to run via local ADB and save the output log to storage.</string>
+    <string name="adb_console_setup_hint">One-time persistent port 5555 via Termux/ADB:\nadb shell \'setprop persist.adb.tcp.port 5555; setprop service.adb.tcp.port 5555; stop adbd; start adbd\'</string>
 </resources>

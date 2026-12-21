@@ -259,6 +259,7 @@ class RawEventStreamRecorderTest {
         assertEquals(LogsSubPanel.FUNCTIONAL, parseLogsSubPanel(null))
         assertEquals(LogsSubPanel.FUNCTIONAL, parseLogsSubPanel("UNKNOWN"))
         assertEquals(LogsSubPanel.RAW_STREAM, parseLogsSubPanel("RAW_STREAM"))
+        assertEquals(LogsSubPanel.ADB, parseLogsSubPanel("ADB"))
         assertEquals("+00:00.000", formatRawStreamDelta(0L))
         assertEquals("+00:00.000", formatRawStreamDelta(-50L))
         assertEquals("+01:05.234", formatRawStreamDelta(65_234L))
