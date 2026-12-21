@@ -520,4 +520,13 @@
     <string name="raw_stream_filter_all">Todos</string>
     <string name="raw_stream_empty">Activa la grabación antes de encender el motor, detenla después y descarga el fichero JSONL.</string>
     <string name="raw_stream_waiting">Grabando… esperando eventos del vehículo</string>
+    <string name="system_adb_wifi">ADB Wi-Fi</string>
+    <string name="system_adb_wifi_off">Desactivado</string>
+    <string name="system_adb_wifi_on">Activado</string>
+    <string name="system_adb_wifi_permission_needed">Concede permiso 1 vez por ADB: pm grant com.lito.a5launcher android.permission.WRITE_SECURE_SETTINGS</string>
+    <string name="system_adb_wifi_auto_save">Auto en "%1$s"</string>
+    <string name="system_adb_wifi_auto_active">Auto: %1$s</string>
+    <string name="system_adb_wifi_auto_clear">Quitar Wi-Fi automática</string>
+    <string name="system_adb_wifi_connect_wifi">Conéctate a la Wi-Fi de tu móvil para activarlo automáticamente</string>
+    <string name="system_adb_wifi_waiting_port">Buscando puerto…</string>
 </resources>

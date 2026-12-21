@@ -3,6 +3,7 @@ package com.lito.a5launcher.ui.components
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -88,12 +89,15 @@ internal fun LauncherUpdateCard(
         else stringResource(R.string.launcher_release_current)
     } ?: stringResource(R.string.launcher_release_install)
 
-    SettingsCard(modifier) {
+    SettingsCard(
+        modifier = modifier,
+        contentPadding = PaddingValues(horizontal = SettingsDimensions.CardPadding, vertical = 12.dp),
+    ) {
         SettingsSectionTitle(stringResource(R.string.system_update), SettingsIcons.CloudDownload)
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(6.dp))
         Row(
             Modifier.fillMaxWidth()
-                .height(SettingsDimensions.FieldHeight)
+                .height(44.dp)
                 .settingsFieldSurface()
                 .padding(horizontal = 14.dp),
             verticalAlignment = Alignment.CenterVertically,

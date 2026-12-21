@@ -85,6 +85,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.lito.a5launcher.A5_FUEL_TANK_CAPACITY_LITRES
+import com.lito.a5launcher.AdbWifiState
 import com.lito.a5launcher.AppLanguage
 import com.lito.a5launcher.AppLanguageManager
 import com.lito.a5launcher.BuildConfig
@@ -220,6 +221,7 @@ fun DashboardScreen(viewModel: LauncherViewModel, modifier: Modifier = Modifier)
     val climateState = viewModel.climate.collectAsStateWithLifecycle()
     val parkingRadarState = viewModel.parkingRadar.collectAsStateWithLifecycle()
     val functionalEventLogAccess by viewModel.functionalEventLogAccess.collectAsStateWithLifecycle()
+    val adbWifiState by viewModel.adbWifiState.collectAsStateWithLifecycle()
     val dashboardLocale = LocalConfiguration.current.locales[0]
     var clockNow by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(dashboardLocale) {
@@ -954,6 +956,13 @@ fun DashboardScreen(viewModel: LauncherViewModel, modifier: Modifier = Modifier)
                     onClearAssistantErrorLogs = assistantController::clearErrorLogs,
                     onAssistantSaved = assistantController::refreshSettings,
                     functionalEventLogAccess = functionalEventLogAccess,
+                    adbWifiState = adbWifiState,
+                    onSetAdbWifiEnabled = { viewModel.setAdbWifiEnabled(it) },
+                    onSaveCurrentWifiAsTrustedAdb = { viewModel.saveCurrentWifiAsTrustedAdb() },
+                    onClearTrustedAdbWifi = viewModel::clearTrustedAdbWifi,
+                    onRefreshAdbWifiState = viewModel::refreshAdbWifiState,
+                    onStartAdbEndpointDiscovery = viewModel::startAdbEndpointDiscovery,
+                    onStopAdbEndpointDiscovery = viewModel::stopAdbEndpointDiscovery,
                     journeyHistory = journeyHistory,
                     tripStatisticsState = tripStatisticsState,
                     partialStatisticsState = partialStatisticsState,
@@ -1092,6 +1101,13 @@ private fun LauncherSettingsOverlay(
     onClearAssistantErrorLogs: ((Int) -> Unit) -> Unit,
     onAssistantSaved: () -> Unit,
     functionalEventLogAccess: FunctionalEventLogAccess?,
+    adbWifiState: AdbWifiState,
+    onSetAdbWifiEnabled: (Boolean) -> Unit,
+    onSaveCurrentWifiAsTrustedAdb: () -> Unit,
+    onClearTrustedAdbWifi: () -> Unit,
+    onRefreshAdbWifiState: () -> Unit,
+    onStartAdbEndpointDiscovery: () -> Unit,
+    onStopAdbEndpointDiscovery: () -> Unit,
     journeyHistory: JourneyHistorySnapshot,
     tripStatisticsState: State<JourneyStatisticsSnapshot>,
     partialStatisticsState: State<JourneyStatisticsSnapshot>,
@@ -1255,6 +1271,13 @@ private fun LauncherSettingsOverlay(
                     updateState = updateState,
                     onPreparedUpdate = onPreparedUpdate,
                     onSelectUpdateApk = onSelectUpdateApk,
+                    adbWifiState = adbWifiState,
+                    onSetAdbWifiEnabled = onSetAdbWifiEnabled,
+                    onSaveCurrentWifiAsTrustedAdb = onSaveCurrentWifiAsTrustedAdb,
+                    onClearTrustedAdbWifi = onClearTrustedAdbWifi,
+                    onRefreshAdbWifiState = onRefreshAdbWifiState,
+                    onStartAdbEndpointDiscovery = onStartAdbEndpointDiscovery,
+                    onStopAdbEndpointDiscovery = onStopAdbEndpointDiscovery,
                     rebootRequestFailed = rebootRequestFailed,
                     onReboot = {
                         rebootRequestFailed = false
@@ -1674,10 +1697,22 @@ private fun SystemSettingsPanel(
     updateState: LauncherUpdateState,
     onPreparedUpdate: (LauncherUpdateInstaller.PreparationResult) -> Unit,
     onSelectUpdateApk: () -> Unit,
+    adbWifiState: AdbWifiState,
+    onSetAdbWifiEnabled: (Boolean) -> Unit,
+    onSaveCurrentWifiAsTrustedAdb: () -> Unit,
+    onClearTrustedAdbWifi: () -> Unit,
+    onRefreshAdbWifiState: () -> Unit,
+    onStartAdbEndpointDiscovery: () -> Unit,
+    onStopAdbEndpointDiscovery: () -> Unit,
     rebootRequestFailed: Boolean,
     onReboot: () -> Unit,
 ) {
     val context = LocalContext.current
+    DisposableEffect(Unit) {
+        onRefreshAdbWifiState()
+        onStartAdbEndpointDiscovery()
+        onDispose { onStopAdbEndpointDiscovery() }
+    }
     Row(
         Modifier.fillMaxSize(),
         horizontalArrangement = Arrangement.spacedBy(SettingsDimensions.CardGap),
@@ -1719,13 +1754,25 @@ private fun SystemSettingsPanel(
                 onSelected = { AppLanguageManager.select(context, it) },
             )
         }
-        LauncherUpdateCard(
-            busy = updateState == LauncherUpdateState.Preparing,
-            installMessage = updateMessage,
-            onPrepared = onPreparedUpdate,
-            onSelectLocalApk = onSelectUpdateApk,
+        Column(
             modifier = Modifier.weight(1f).fillMaxHeight(),
-        )
+            verticalArrangement = Arrangement.spacedBy(SettingsDimensions.CardGap),
+        ) {
+            LauncherUpdateCard(
+                busy = updateState == LauncherUpdateState.Preparing,
+                installMessage = updateMessage,
+                onPrepared = onPreparedUpdate,
+                onSelectLocalApk = onSelectUpdateApk,
+                modifier = Modifier.weight(1.12f).fillMaxWidth(),
+            )
+            AdbWifiSettingsCard(
+                state = adbWifiState,
+                onSetEnabled = onSetAdbWifiEnabled,
+                onSaveCurrentWifi = onSaveCurrentWifiAsTrustedAdb,
+                onClearTrustedWifi = onClearTrustedAdbWifi,
+                modifier = Modifier.weight(0.88f).fillMaxWidth(),
+            )
+        }
         SettingsCard(Modifier.weight(1f).fillMaxHeight()) {
             val context = LocalContext.current
             val locale = LocalConfiguration.current.locales[0]

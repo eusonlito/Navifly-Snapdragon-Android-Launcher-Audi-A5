@@ -133,6 +133,9 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     internal val functionalEventLogAccess: StateFlow<FunctionalEventLogAccess?> =
         _functionalEventLogAccess.asStateFlow()
 
+    private val _adbWifiState = MutableStateFlow(AdbWifiState())
+    internal val adbWifiState: StateFlow<AdbWifiState> = _adbWifiState.asStateFlow()
+
     // App Drawer list
     private val _installedApps = MutableStateFlow<List<AppInfo>>(emptyList())
     val installedApps: StateFlow<List<AppInfo>> = _installedApps.asStateFlow()
@@ -189,6 +192,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 mirror(svc.turnSignalsFlow, _turnSignals)
                 mirror(svc.climateFlow, _climate)
                 mirror(svc.parkingRadarFlow, _parkingRadar)
+                mirror(svc.adbWifiAutoController.state, _adbWifiState)
             }
         }
 
@@ -419,6 +423,28 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             powerOn = powerOn,
             reason = reason,
         )
+    }
+
+    internal fun setAdbWifiEnabled(enabled: Boolean): Boolean =
+        telemetryService?.adbWifiAutoController?.setAdbWifiEnabled(enabled) ?: false
+
+    internal fun saveCurrentWifiAsTrustedAdb(): Boolean =
+        telemetryService?.adbWifiAutoController?.saveCurrentWifiAsTrusted() ?: false
+
+    internal fun clearTrustedAdbWifi() {
+        telemetryService?.adbWifiAutoController?.clearTrustedWifi()
+    }
+
+    internal fun refreshAdbWifiState() {
+        telemetryService?.adbWifiAutoController?.refresh()
+    }
+
+    internal fun startAdbEndpointDiscovery() {
+        telemetryService?.adbWifiAutoController?.startEndpointDiscovery()
+    }
+
+    internal fun stopAdbEndpointDiscovery() {
+        telemetryService?.adbWifiAutoController?.stopEndpointDiscovery()
     }
 
     override fun onCleared() {

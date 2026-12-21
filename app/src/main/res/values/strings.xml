@@ -517,4 +517,13 @@
     <string name="raw_stream_filter_all">All</string>
     <string name="raw_stream_empty">Start recording before turning the engine on, then stop and download the JSONL file.</string>
     <string name="raw_stream_waiting">Recording… waiting for vehicle events</string>
+    <string name="system_adb_wifi">Wireless ADB</string>
+    <string name="system_adb_wifi_off">Off</string>
+    <string name="system_adb_wifi_on">On</string>
+    <string name="system_adb_wifi_permission_needed">Grant once via ADB: pm grant com.lito.a5launcher android.permission.WRITE_SECURE_SETTINGS</string>
+    <string name="system_adb_wifi_auto_save">Auto on "%1$s"</string>
+    <string name="system_adb_wifi_auto_active">Auto: %1$s</string>
+    <string name="system_adb_wifi_auto_clear">Remove automatic Wi-Fi</string>
+    <string name="system_adb_wifi_connect_wifi">Connect to your phone Wi-Fi to enable auto-start</string>
+    <string name="system_adb_wifi_waiting_port">Searching port…</string>
 </resources>

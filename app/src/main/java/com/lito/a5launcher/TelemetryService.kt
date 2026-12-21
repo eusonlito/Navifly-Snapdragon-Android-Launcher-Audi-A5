@@ -452,6 +452,8 @@ class TelemetryService : Service() {
         private set
     internal lateinit var rawEventStreamRecorder: RawEventStreamRecorder
         private set
+    internal lateinit var adbWifiAutoController: AdbWifiAutoController
+        private set
     private lateinit var functionalEventTelemetryRecorder: FunctionalEventTelemetryRecorder
     private lateinit var vehicleTraceRecorder: VehicleTraceRecorder
     private lateinit var functionalEventPublisher: FunctionalEventPublisher
@@ -880,6 +882,7 @@ class TelemetryService : Service() {
         Log.i(TAG, "Creating TelemetryService...")
         startAsForegroundService()
         initializeFunctionalEvents()
+        adbWifiAutoController = AdbWifiAutoController(this).also { it.start() }
         val refuelState = refuelStore.read()
         confirmedRefuelDetector = ConfirmedRefuelDetector(
             refuelState.lastFuelLitres,
@@ -984,6 +987,9 @@ class TelemetryService : Service() {
         }
         if (::rawEventStreamRecorder.isInitialized) {
             runCatching { rawEventStreamRecorder.close() }.let { }
+        }
+        if (::adbWifiAutoController.isInitialized) {
+            runCatching { adbWifiAutoController.close() }.let { }
         }
         super.onDestroy()
     }
