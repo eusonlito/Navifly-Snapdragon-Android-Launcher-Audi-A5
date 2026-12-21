@@ -132,6 +132,7 @@ class MainActivity : ComponentActivity() {
                 DashboardScreen(
                     viewModel = viewModel,
                     inMultiWindowMode = inMultiWindowMode,
+                    onExitSplitScreen = { RecentAppsAccessibilityService.goHome() },
                     modifier = Modifier.fillMaxSize(),
                 )
             }

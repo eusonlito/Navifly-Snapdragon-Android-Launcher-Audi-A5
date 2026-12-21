@@ -31,23 +31,39 @@ import java.util.UUID
 class SplitCockpitActivity : ComponentActivity() {
     companion object {
         private const val EXTRA_OPEN_RECENTS = "com.lito.a5launcher.extra.OPEN_RECENTS"
-        private const val OPEN_RECENTS_DELAY_MS = 250L
+        private const val EXTRA_AUTO_SPLIT_TARGET_PACKAGE =
+            "com.lito.a5launcher.extra.AUTO_SPLIT_TARGET_PACKAGE"
+        private const val EXTRA_AUTO_SPLIT_TARGET_LABEL =
+            "com.lito.a5launcher.extra.AUTO_SPLIT_TARGET_LABEL"
+        private const val EXTRA_ALLOW_FALLBACK_PRELAUNCH =
+            "com.lito.a5launcher.extra.ALLOW_FALLBACK_PRELAUNCH"
+        private const val AUTOMATION_START_DELAY_MS = 320L
 
         fun createIntent(
             context: Context,
             openRecents: Boolean = false,
+            autoSplitTargetPackage: String? = null,
+            autoSplitTargetLabel: String? = null,
+            allowFallbackPrelaunch: Boolean = true,
         ): Intent = Intent(context, SplitCockpitActivity::class.java).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             if (openRecents) {
                 putExtra(EXTRA_OPEN_RECENTS, true)
             }
+            if (!autoSplitTargetPackage.isNullOrBlank()) {
+                putExtra(EXTRA_AUTO_SPLIT_TARGET_PACKAGE, autoSplitTargetPackage)
+            }
+            if (!autoSplitTargetLabel.isNullOrBlank()) {
+                putExtra(EXTRA_AUTO_SPLIT_TARGET_LABEL, autoSplitTargetLabel)
+            }
+            putExtra(EXTRA_ALLOW_FALLBACK_PRELAUNCH, allowFallbackPrelaunch)
         }
     }
 
     private val viewModel: LauncherViewModel by viewModels()
     private val activityId = "S-${UUID.randomUUID().toString().take(8)}"
     private val mainHandler = Handler(Looper.getMainLooper())
-    private var openRecentsRunnable: Runnable? = null
+    private var pendingActionRunnable: Runnable? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -59,18 +75,19 @@ class SplitCockpitActivity : ComponentActivity() {
                 DashboardScreen(
                     viewModel = viewModel,
                     inMultiWindowMode = true,
+                    onExitSplitScreen = ::exitSplitScreen,
                     modifier = Modifier.fillMaxSize(),
                 )
             }
         }
         setupImmersiveFullscreen()
-        handleSplitRecentsExtra(intent)
+        handleSplitAutomationIntent(intent)
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        handleSplitRecentsExtra(intent)
+        handleSplitAutomationIntent(intent)
     }
 
     override fun onStart() {
@@ -89,7 +106,7 @@ class SplitCockpitActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
-        cancelPendingRecentsOpen()
+        cancelPendingAction()
         super.onDestroy()
     }
 
@@ -100,24 +117,68 @@ class SplitCockpitActivity : ComponentActivity() {
         }
     }
 
-    private fun handleSplitRecentsExtra(intent: Intent?) {
-        if (intent?.getBooleanExtra(EXTRA_OPEN_RECENTS, false) != true) return
-        intent.removeExtra(EXTRA_OPEN_RECENTS)
-        if (isInMultiWindowMode) return
-        cancelPendingRecentsOpen()
-        val task = Runnable {
-            openRecentsRunnable = null
-            if (!isFinishing && !isDestroyed && !isInMultiWindowMode) {
-                viewModel.openRecentApps()
-            }
+    private fun exitSplitScreen() {
+        cancelPendingAction()
+        finishAndRemoveTask()
+        val homeIntent = Intent(this, MainActivity::class.java).apply {
+            action = Intent.ACTION_MAIN
+            addCategory(Intent.CATEGORY_HOME)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
         }
-        openRecentsRunnable = task
-        mainHandler.postDelayed(task, OPEN_RECENTS_DELAY_MS)
+        try {
+            startActivity(homeIntent)
+        } catch (_: Exception) {
+            RecentAppsAccessibilityService.goHome()
+        }
     }
 
-    private fun cancelPendingRecentsOpen() {
-        openRecentsRunnable?.let { mainHandler.removeCallbacks(it) }
-        openRecentsRunnable = null
+    private fun handleSplitAutomationIntent(intent: Intent?) {
+        if (intent == null) return
+        val targetPackage = intent.getStringExtra(EXTRA_AUTO_SPLIT_TARGET_PACKAGE)
+        val targetLabel = intent.getStringExtra(EXTRA_AUTO_SPLIT_TARGET_LABEL)
+        val allowFallbackPrelaunch = intent.getBooleanExtra(EXTRA_ALLOW_FALLBACK_PRELAUNCH, true)
+        val openRecents = intent.getBooleanExtra(EXTRA_OPEN_RECENTS, false)
+        intent.removeExtra(EXTRA_AUTO_SPLIT_TARGET_PACKAGE)
+        intent.removeExtra(EXTRA_AUTO_SPLIT_TARGET_LABEL)
+        intent.removeExtra(EXTRA_ALLOW_FALLBACK_PRELAUNCH)
+        intent.removeExtra(EXTRA_OPEN_RECENTS)
+        if (isInMultiWindowMode) return
+
+        cancelPendingAction()
+        if (!targetLabel.isNullOrBlank()) {
+            val cockpitLabel = getString(R.string.split_cockpit_name)
+            val task = Runnable {
+                pendingActionRunnable = null
+                if (!isFinishing && !isDestroyed && !isInMultiWindowMode) {
+                    if (
+                        !RecentAppsAccessibilityService.startSplitScreenAutomation(
+                            cockpitLabel = cockpitLabel,
+                            targetPackage = targetPackage,
+                            targetLabel = targetLabel,
+                            allowFallbackPrelaunch = allowFallbackPrelaunch,
+                        )
+                    ) {
+                        viewModel.openRecentApps()
+                    }
+                }
+            }
+            pendingActionRunnable = task
+            mainHandler.postDelayed(task, AUTOMATION_START_DELAY_MS)
+        } else if (openRecents) {
+            val task = Runnable {
+                pendingActionRunnable = null
+                if (!isFinishing && !isDestroyed && !isInMultiWindowMode) {
+                    viewModel.openRecentApps()
+                }
+            }
+            pendingActionRunnable = task
+            mainHandler.postDelayed(task, AUTOMATION_START_DELAY_MS)
+        }
+    }
+
+    private fun cancelPendingAction() {
+        pendingActionRunnable?.let { mainHandler.removeCallbacks(it) }
+        pendingActionRunnable = null
     }
 
     private fun installMmiKeyObserver() {

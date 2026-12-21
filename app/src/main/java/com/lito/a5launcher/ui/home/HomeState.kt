@@ -61,6 +61,7 @@ internal class HomeActions(
     val onStatistics: (StatisticsPanelScope) -> Unit,
     val onTopCommandOrderChanged: (List<TopCommandItem>) -> Unit,
     val onFooterBlockOrderChanged: (List<FooterBlockItem>) -> Unit,
+    val onExitSplitScreen: () -> Unit = {},
 )
 
 /** Content owned by DashboardScreen that every layout places in its own map area. */

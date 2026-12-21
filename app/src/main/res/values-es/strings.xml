@@ -532,5 +532,9 @@
     <string name="system_adb_wifi_view_port">Ver puerto</string>
     <string name="system_adb_wifi_open_settings">Ajustes</string>
     <string name="split_cockpit_name">A5 Cockpit Split</string>
-    <string name="launcher_apps_split_screen">Pantalla dividida</string>
+    <string name="launcher_apps_split_screen">Pantalla dividida 20/80</string>
+    <string name="launcher_apps_split_pick_title" formatted="false">Pantalla dividida · Elige app (80%)</string>
+    <string name="launcher_apps_split_cancel">Cancelar</string>
+    <string name="split_screen_change_app" formatted="false">App 80%</string>
+    <string name="split_screen_exit">Salir</string>
 </resources>

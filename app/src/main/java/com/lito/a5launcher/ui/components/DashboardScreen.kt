@@ -200,6 +200,7 @@ fun DashboardScreen(
     viewModel: LauncherViewModel,
     modifier: Modifier = Modifier,
     inMultiWindowMode: Boolean = false,
+    onExitSplitScreen: () -> Unit = {},
 ) {
     val speedState = viewModel.speed.collectAsStateWithLifecycle()
     val rpmState = viewModel.rpm.collectAsStateWithLifecycle()
@@ -630,6 +631,7 @@ fun DashboardScreen(
             navigationEnabled = derivedStateOf { !navigationLaunchLocked },
         )
     }
+    val onExitSplitScreenState = rememberUpdatedState(onExitSplitScreen)
     val homeActions = remember(viewModel) {
         HomeActions(
             onNavigation = launchNavigation,
@@ -658,6 +660,7 @@ fun DashboardScreen(
                     }
                 }
             },
+            onExitSplitScreen = { onExitSplitScreenState.value() },
         )
     }
     // A single movable map: switching themes moves the MapView instead of rebuilding it.
@@ -809,6 +812,7 @@ fun DashboardScreen(
             ) {
                 AppsOverlay(
                     apps = apps,
+                    preferredNavPackage = viewModel.configuredNavPackage(),
                     headerHeight = commandBarHeight,
                     darkModeActive = darkModeActive,
                     inMultiWindowMode = inMultiWindowMode,
@@ -817,11 +821,11 @@ fun DashboardScreen(
                         viewModel.launchApp(it, adjacent = inMultiWindowMode)
                         showApps = false
                     },
-                    onAppInfo = viewModel::openAppInfo,
-                    onOpenSplitScreen = {
+                    onLaunchSplitWithApp = { pkg, label ->
                         showApps = false
-                        viewModel.launchSplitCockpit(openRecents = true)
+                        viewModel.launchSplitScreenWithApp(pkg, label)
                     },
+                    onAppInfo = viewModel::openAppInfo,
                 )
             }
 
@@ -2083,33 +2087,60 @@ internal fun formatBuildDate(
 @Composable
 private fun AppsOverlay(
     apps: List<AppInfo>,
+    preferredNavPackage: String,
     headerHeight: androidx.compose.ui.unit.Dp,
     darkModeActive: Boolean,
     inMultiWindowMode: Boolean,
     onClose: () -> Unit,
     onLaunch: (String) -> Unit,
+    onLaunchSplitWithApp: (packageName: String, label: String) -> Unit,
     onAppInfo: (String) -> Unit,
-    onOpenSplitScreen: () -> Unit,
 ) {
+    var splitPickerMode by remember(inMultiWindowMode) { mutableStateOf(false) }
+    val orderedApps = remember(apps, preferredNavPackage, splitPickerMode, inMultiWindowMode) {
+        if (splitPickerMode || inMultiWindowMode) {
+            val preferred = apps.filter { it.packageName == preferredNavPackage }
+            val rest = apps.filterNot { it.packageName == preferredNavPackage }
+            preferred + rest
+        } else {
+            apps
+        }
+    }
     Column(
         Modifier
             .fillMaxSize()
             .background(Color.Black)
     ) {
         LauncherOverlayHeader(
-            title = stringResource(R.string.launcher_apps_title),
+            title = when {
+                inMultiWindowMode -> stringResource(R.string.split_screen_change_app)
+                splitPickerMode -> stringResource(R.string.launcher_apps_split_pick_title)
+                else -> stringResource(R.string.launcher_apps_title)
+            },
             headerHeight = headerHeight,
             darkModeActive = darkModeActive,
-            onClose = onClose,
+            onClose = {
+                if (splitPickerMode) splitPickerMode = false else onClose()
+            },
             trailing = {
                 if (!inMultiWindowMode) {
                     Spacer(Modifier.weight(1f))
-                    SettingsActionButton(
-                        text = stringResource(R.string.launcher_apps_split_screen),
-                        icon = SettingsIcons.Layers,
-                        controlHeight = 40.dp,
-                        onClick = onOpenSplitScreen,
-                    )
+                    if (splitPickerMode) {
+                        SettingsActionButton(
+                            text = stringResource(R.string.launcher_apps_split_cancel),
+                            icon = SettingsIcons.Close,
+                            controlHeight = 40.dp,
+                            onClick = { splitPickerMode = false },
+                        )
+                    } else {
+                        SettingsActionButton(
+                            text = stringResource(R.string.launcher_apps_split_screen),
+                            icon = SettingsIcons.Layers,
+                            controlHeight = 40.dp,
+                            prominent = true,
+                            onClick = { splitPickerMode = true },
+                        )
+                    }
                 }
             },
         )
@@ -2117,22 +2148,34 @@ private fun AppsOverlay(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
-                .padding(horizontal = if (inMultiWindowMode) 12.dp else 24.dp)
-                .padding(bottom = 18.dp)
+                .padding(horizontal = if (inMultiWindowMode) 10.dp else 24.dp)
+                .padding(bottom = 14.dp)
                 .clip(RoundedCornerShape(12.dp))
                 .background(SettingsPalette.Card)
-                .border(1.dp, SettingsPalette.Border, RoundedCornerShape(12.dp))
-                .padding(if (inMultiWindowMode) 12.dp else 18.dp),
+                .border(
+                    1.dp,
+                    if (splitPickerMode) SettingsPalette.Accent.copy(alpha = 0.55f) else SettingsPalette.Border,
+                    RoundedCornerShape(12.dp),
+                )
+                .padding(if (inMultiWindowMode) 10.dp else 18.dp),
         ) {
             LazyVerticalGrid(
                 columns = GridCells.Fixed(if (inMultiWindowMode) 2 else 6),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(if (inMultiWindowMode) 8.dp else 12.dp),
+                verticalArrangement = Arrangement.spacedBy(if (inMultiWindowMode) 8.dp else 12.dp),
             ) {
-                items(apps) { app ->
+                items(orderedApps) { app ->
                     AppCard(
                         app = app,
-                        onClick = { onLaunch(app.packageName) },
+                        highlighted = splitPickerMode && app.packageName == preferredNavPackage,
+                        onClick = {
+                            if (splitPickerMode) {
+                                splitPickerMode = false
+                                onLaunchSplitWithApp(app.packageName, app.label)
+                            } else {
+                                onLaunch(app.packageName)
+                            }
+                        },
                         onLongClick = { onAppInfo(app.packageName) },
                     )
                 }
@@ -2178,13 +2221,26 @@ private fun LauncherOverlayHeader(
 }
 
 @Composable
-fun AppCard(app: AppInfo, onClick: () -> Unit, onLongClick: () -> Unit) {
+fun AppCard(
+    app: AppInfo,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+    highlighted: Boolean = false,
+) {
     val painter = rememberDrawablePainter(app.icon)
+    val shape = RoundedCornerShape(10.dp)
     Column(
         Modifier
             .height(92.dp)
-            .clip(RoundedCornerShape(10.dp))
+            .clip(shape)
             .background(SettingsPalette.Raised)
+            .then(
+                if (highlighted) {
+                    Modifier.border(1.5.dp, SettingsPalette.Accent.copy(alpha = 0.7f), shape)
+                } else {
+                    Modifier
+                },
+            )
             .combinedClickable(
                 onClick = onClick,
                 onLongClickLabel = stringResource(R.string.app_info_description, app.label),

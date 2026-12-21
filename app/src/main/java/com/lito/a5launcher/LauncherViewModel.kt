@@ -272,6 +272,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    fun configuredNavPackage(): String = configuredNavigationPackage
+
     fun launchSplitCockpit(openRecents: Boolean = true) {
         viewModelScope.launch(Dispatchers.Main) {
             try {
@@ -280,6 +282,40 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 )
             } catch (e: Exception) {
                 Log.e(TAG, "Failed to launch split cockpit: ${e.message}")
+            }
+        }
+    }
+
+    /**
+     * Orchestrates 20/80 split-screen with A5 Cockpit on the left (20%) and the chosen app
+     * on the right (80%):
+     * 1. Ensures AccessibilityService is bound (recovering automatically if `WRITE_SECURE_SETTINGS`
+     *    is granted).
+     * 2. Opens `SplitCockpitActivity` directly (without pre-flashing the target app) and checks
+     *    if the target app is already present in Recents; only launches the target app once as a
+     *    fallback if it is missing from Recents.
+     */
+    fun launchSplitScreenWithApp(packageName: String, label: String) {
+        viewModelScope.launch(Dispatchers.Main) {
+            try {
+                if (!RecentAppsAccessibilityService.isConnected()) {
+                    if (RecentAppsAccessibilityService.tryEnsureEnabledWithSecureSettings(context)) {
+                        repeat(6) {
+                            delay(100L)
+                            if (RecentAppsAccessibilityService.isConnected()) return@repeat
+                        }
+                    }
+                }
+                context.startActivity(
+                    SplitCockpitActivity.createIntent(
+                        context = context,
+                        autoSplitTargetPackage = packageName,
+                        autoSplitTargetLabel = label,
+                        allowFallbackPrelaunch = true,
+                    ),
+                )
+            } catch (e: Exception) {
+                Log.e(TAG, "Failed to orchestrate split screen with $packageName: ${e.message}")
             }
         }
     }

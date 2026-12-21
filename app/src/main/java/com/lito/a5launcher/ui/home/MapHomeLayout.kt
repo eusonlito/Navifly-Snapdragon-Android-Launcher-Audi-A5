@@ -27,12 +27,20 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -40,6 +48,7 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
+import com.lito.a5launcher.R
 import com.lito.a5launcher.ui.components.DialType
 import com.lito.a5launcher.ui.components.FooterBlockItem
 import com.lito.a5launcher.ui.components.FuelSegmentTone
@@ -158,9 +167,10 @@ internal fun MapHomeLayout(
 }
 
 /**
- * Split-screen layout (e.g. 20/80 alongside Waze): renders the Map theme's
- * full-size vertical command rail on the left followed directly by the value
- * column, without mounting the launcher's own map.
+ * Split-screen layout (e.g. 20/80 alongside Waze): drops the left command rail
+ * so the telemetry column uses 100% of the 20% width at full clarity, and adds
+ * a compact footer bar to swap the 80% app or exit split-screen back to full
+ * screen A5 Cockpit.
  */
 @Composable
 internal fun MapSplitScreenLayout(
@@ -173,66 +183,169 @@ internal fun MapSplitScreenLayout(
     BoxWithConstraints(modifier.fillMaxSize().background(tokens.background)) {
         val h = maxHeight
         val w = maxWidth
-        val railWidth = mapCommandRailWidthDp(h.value, w.value).dp
-        val referenceWidth = maxOf(w, h * REFERENCE_ASPECT_RATIO)
-        val columnWidth = (w - railWidth - 1.dp).coerceAtLeast(1.dp)
-        val scale = mapSplitValueScale(columnWidth.value)
-        val horizontalPadding = (ColumnPadding.value * scale).coerceAtLeast(8f).dp
+        val scale = mapSplitValueScale(w.value)
+        val horizontalPadding = (ColumnPadding.value * scale).coerceAtLeast(10f).dp
         val rowInset = (RowInset.value * scale).coerceAtLeast(4f).dp
         val verticalGap = 8.dp
-        Row(Modifier.fillMaxSize()) {
-            HomeVerticalCommandRail(
-                state,
-                actions,
-                referenceWidth,
-                Modifier
-                    .width(railWidth)
-                    .fillMaxHeight()
-                    .startupContentAlpha(state)
-                    .zIndex(3f),
-            )
-            Box(
-                Modifier
-                    .width(1.dp)
-                    .fillMaxHeight()
-                    .background(tokens.divider),
-            )
-            Box(Modifier.weight(1f).fillMaxHeight()) {
-                Column(Modifier.fillMaxSize().padding(vertical = verticalGap)) {
-                    MapHeader(
-                        state,
-                        h,
-                        Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = horizontalPadding)
-                            .startupContentAlpha(state),
-                        scale = scale,
-                    )
-                    SectionDivider(horizontalPadding, verticalPadding = verticalGap)
-                    MapInstruments(
-                        state,
-                        h,
-                        Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = horizontalPadding)
-                            .startupOutlineAlpha(state.startupProgress),
-                        scale = scale,
-                        sectionGap = verticalGap,
-                    )
-                    SectionDivider(horizontalPadding, verticalPadding = verticalGap)
-                    MapValueRows(
-                        state,
-                        actions,
-                        h,
-                        Modifier.fillMaxWidth().weight(1f).startupContentAlpha(state),
-                        scale = scale,
-                        columnPadding = horizontalPadding,
-                        rowInset = rowInset,
-                    )
-                }
-                slots.mapOverlay(this, PaddingValues())
+        Box(Modifier.fillMaxSize()) {
+            Column(Modifier.fillMaxSize().padding(top = verticalGap, bottom = 8.dp)) {
+                MapHeader(
+                    state,
+                    h,
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = horizontalPadding)
+                        .startupContentAlpha(state),
+                    scale = scale,
+                )
+                SectionDivider(horizontalPadding, verticalPadding = verticalGap)
+                MapInstruments(
+                    state,
+                    h,
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = horizontalPadding)
+                        .startupOutlineAlpha(state.startupProgress),
+                    scale = scale,
+                    sectionGap = verticalGap,
+                )
+                SectionDivider(horizontalPadding, verticalPadding = verticalGap)
+                MapValueRows(
+                    state,
+                    actions,
+                    h,
+                    Modifier.fillMaxWidth().weight(1f).startupContentAlpha(state),
+                    scale = scale,
+                    columnPadding = horizontalPadding,
+                    rowInset = rowInset,
+                )
+                SectionDivider(horizontalPadding, verticalPadding = 6.dp)
+                SplitScreenFooterControls(
+                    onChangeAdjacentApp = actions.onApps,
+                    onExitSplitScreen = actions.onExitSplitScreen,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = horizontalPadding)
+                        .startupContentAlpha(state),
+                )
             }
+            slots.mapOverlay(this, PaddingValues())
         }
+    }
+}
+
+@Composable
+private fun SplitScreenFooterControls(
+    onChangeAdjacentApp: () -> Unit,
+    onExitSplitScreen: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val tokens = LocalHomeTokens.current
+    Row(
+        modifier = modifier.height(36.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        SplitScreenIconPill(
+            contentDescription = stringResource(R.string.split_screen_change_app),
+            onClick = onChangeAdjacentApp,
+            modifier = Modifier.weight(1f).fillMaxHeight(),
+        ) {
+            SplitRecentsGlyph(
+                color = tokens.content,
+                modifier = Modifier.size(18.dp),
+            )
+        }
+        SplitScreenIconPill(
+            contentDescription = stringResource(R.string.split_screen_exit),
+            onClick = onExitSplitScreen,
+            modifier = Modifier.weight(1f).fillMaxHeight(),
+        ) {
+            SplitFullscreenGlyph(
+                color = tokens.content,
+                modifier = Modifier.size(18.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun SplitScreenIconPill(
+    contentDescription: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    icon: @Composable () -> Unit,
+) {
+    val tokens = LocalHomeTokens.current
+    val shape = RoundedCornerShape(7.dp)
+    Box(
+        modifier = modifier
+            .clip(shape)
+            .background(tokens.dragPlate)
+            .border(1.dp, tokens.divider, shape)
+            .semantics {
+                this.contentDescription = contentDescription
+                this.role = Role.Button
+            }
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        icon()
+    }
+}
+
+/** Matches the launcher's Recent Apps glyph (overlapping rounded cards). */
+@Composable
+private fun SplitRecentsGlyph(
+    color: Color,
+    modifier: Modifier = Modifier,
+) {
+    Canvas(modifier) {
+        val stroke = Stroke(width = 1.8.dp.toPx())
+        val corner = 2.dp.toPx()
+        val inset = stroke.width / 2f
+        drawRoundRect(
+            color = color.copy(alpha = color.alpha * .55f),
+            topLeft = Offset(size.width * .22f, inset),
+            size = Size(size.width * .78f - inset, size.height * .72f),
+            cornerRadius = CornerRadius(corner),
+            style = stroke,
+        )
+        drawRoundRect(
+            color = color,
+            topLeft = Offset(inset, size.height * .28f),
+            size = Size(size.width * .78f, size.height * .72f - inset),
+            cornerRadius = CornerRadius(corner),
+            style = stroke,
+        )
+    }
+}
+
+/** Outward four-corner expand glyph indicating return to fullscreen cockpit. */
+@Composable
+private fun SplitFullscreenGlyph(
+    color: Color,
+    modifier: Modifier = Modifier,
+) {
+    Canvas(modifier) {
+        val strokeWidth = 1.8.dp.toPx()
+        val inset = strokeWidth / 2f
+        val arm = size.minDimension * .30f
+        val w = size.width
+        val h = size.height
+        val cap = StrokeCap.Round
+        // Top-left corner
+        drawLine(color, Offset(inset, inset + arm), Offset(inset, inset), strokeWidth, cap)
+        drawLine(color, Offset(inset, inset), Offset(inset + arm, inset), strokeWidth, cap)
+        // Top-right corner
+        drawLine(color, Offset(w - inset - arm, inset), Offset(w - inset, inset), strokeWidth, cap)
+        drawLine(color, Offset(w - inset, inset), Offset(w - inset, inset + arm), strokeWidth, cap)
+        // Bottom-left corner
+        drawLine(color, Offset(inset, h - inset - arm), Offset(inset, h - inset), strokeWidth, cap)
+        drawLine(color, Offset(inset, h - inset), Offset(inset + arm, h - inset), strokeWidth, cap)
+        // Bottom-right corner
+        drawLine(color, Offset(w - inset - arm, h - inset), Offset(w - inset, h - inset), strokeWidth, cap)
+        drawLine(color, Offset(w - inset, h - inset - arm), Offset(w - inset, h - inset), strokeWidth, cap)
     }
 }
 
