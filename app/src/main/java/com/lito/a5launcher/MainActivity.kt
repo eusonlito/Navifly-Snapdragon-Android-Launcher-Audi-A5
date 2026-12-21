@@ -205,7 +205,7 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         logLifecycle("START | task=$taskId")
-        TelemetryService.setLauncherVisible(true)
+        TelemetryService.setLauncherVisible(activityId, true)
         showDashboardWhenUnlocked()
     }
 
@@ -216,7 +216,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         logLifecycle("STOP | task=$taskId | finishing=$isFinishing")
-        TelemetryService.setLauncherVisible(false)
+        TelemetryService.setLauncherVisible(activityId, false)
         super.onStop()
     }
 

@@ -253,18 +253,33 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    fun launchApp(packageName: String) {
+    fun launchApp(packageName: String, adjacent: Boolean = false) {
         viewModelScope.launch(Dispatchers.Main) {
             try {
                 val launchIntent = context.packageManager.getLaunchIntentForPackage(packageName)
                 if (launchIntent != null) {
                     launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    if (adjacent) {
+                        launchIntent.addFlags(Intent.FLAG_ACTIVITY_LAUNCH_ADJACENT)
+                    }
                     context.startActivity(launchIntent)
                 } else {
                     Log.e(TAG, "Unable to get launch intent for package: $packageName")
                 }
             } catch (e: Exception) {
                 Log.e(TAG, "Failed to launch app $packageName: ${e.message}")
+            }
+        }
+    }
+
+    fun launchSplitCockpit(openRecents: Boolean = true) {
+        viewModelScope.launch(Dispatchers.Main) {
+            try {
+                context.startActivity(
+                    SplitCockpitActivity.createIntent(context, openRecents = openRecents),
+                )
+            } catch (e: Exception) {
+                Log.e(TAG, "Failed to launch split cockpit: ${e.message}")
             }
         }
     }
@@ -300,7 +315,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    fun launchWaze() {
+    fun launchWaze(adjacent: Boolean = false) {
         val startedAt = SystemClock.elapsedRealtime()
         if (navigationLaunchJob?.isActive == true || !navigationLaunchGate.tryAcquire(startedAt)) return
         _navigationLaunchLocked.value = true
@@ -318,6 +333,9 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 }
                 if (intent != null) {
                     intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    if (adjacent) {
+                        intent.addFlags(Intent.FLAG_ACTIVITY_LAUNCH_ADJACENT)
+                    }
                     context.startActivity(intent)
                 } else {
                     Log.e(TAG, "Configured navigation app is unavailable: $navPackage")
@@ -375,6 +393,13 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     fun openRecentApps() {
         viewModelScope.launch(Dispatchers.Main) {
             if (RecentAppsAccessibilityService.openNativeRecentApps()) return@launch
+
+            if (RecentAppsAccessibilityService.tryEnsureEnabledWithSecureSettings(context)) {
+                repeat(6) {
+                    delay(100L)
+                    if (RecentAppsAccessibilityService.openNativeRecentApps()) return@launch
+                }
+            }
 
             Toast.makeText(
                 context,

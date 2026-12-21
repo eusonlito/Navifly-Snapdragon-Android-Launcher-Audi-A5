@@ -86,6 +86,7 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.lito.a5launcher.A5_FUEL_TANK_CAPACITY_LITRES
 import com.lito.a5launcher.AdbWifiState
+import com.lito.a5launcher.openWirelessDebuggingSettings
 import com.lito.a5launcher.AppLanguage
 import com.lito.a5launcher.AppLanguageManager
 import com.lito.a5launcher.BuildConfig
@@ -362,7 +363,8 @@ fun DashboardScreen(
     // Diagnostics change on every GPS fix; only the log path may restart effects here.
     val mapDebugLogPath by remember { derivedStateOf { mapDiagnostics.debugLogPath } }
     val coroutineScope = rememberCoroutineScope()
-    val launchNavigation = { viewModel.launchWaze() }
+    val inMultiWindowModeState = rememberUpdatedState(inMultiWindowMode)
+    val launchNavigation = { viewModel.launchWaze(adjacent = inMultiWindowModeState.value) }
     val poiRepository = remember { PoiRepository(context.applicationContext) }
     val locationRepository = remember(context) { LocationRepository(context) }
     var poiSnapshot by remember { mutableStateOf(PoiSnapshot()) }
@@ -809,12 +811,17 @@ fun DashboardScreen(
                     apps = apps,
                     headerHeight = commandBarHeight,
                     darkModeActive = darkModeActive,
+                    inMultiWindowMode = inMultiWindowMode,
                     onClose = { showApps = false },
                     onLaunch = {
-                        viewModel.launchApp(it)
+                        viewModel.launchApp(it, adjacent = inMultiWindowMode)
                         showApps = false
                     },
                     onAppInfo = viewModel::openAppInfo,
+                    onOpenSplitScreen = {
+                        showApps = false
+                        viewModel.launchSplitCockpit(openRecents = true)
+                    },
                 )
             }
 
@@ -1783,6 +1790,7 @@ private fun SystemSettingsPanel(
                 onSetEnabled = onSetAdbWifiEnabled,
                 onSaveCurrentWifi = onSaveCurrentWifiAsTrustedAdb,
                 onClearTrustedWifi = onClearTrustedAdbWifi,
+                onOpenWirelessDebugging = { openWirelessDebuggingSettings(context) },
                 modifier = Modifier.weight(0.88f).fillMaxWidth(),
             )
         }
@@ -2077,9 +2085,11 @@ private fun AppsOverlay(
     apps: List<AppInfo>,
     headerHeight: androidx.compose.ui.unit.Dp,
     darkModeActive: Boolean,
+    inMultiWindowMode: Boolean,
     onClose: () -> Unit,
     onLaunch: (String) -> Unit,
     onAppInfo: (String) -> Unit,
+    onOpenSplitScreen: () -> Unit,
 ) {
     Column(
         Modifier
@@ -2091,20 +2101,31 @@ private fun AppsOverlay(
             headerHeight = headerHeight,
             darkModeActive = darkModeActive,
             onClose = onClose,
+            trailing = {
+                if (!inMultiWindowMode) {
+                    Spacer(Modifier.weight(1f))
+                    SettingsActionButton(
+                        text = stringResource(R.string.launcher_apps_split_screen),
+                        icon = SettingsIcons.Layers,
+                        controlHeight = 40.dp,
+                        onClick = onOpenSplitScreen,
+                    )
+                }
+            },
         )
         Box(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
-                .padding(horizontal = 24.dp)
+                .padding(horizontal = if (inMultiWindowMode) 12.dp else 24.dp)
                 .padding(bottom = 18.dp)
                 .clip(RoundedCornerShape(12.dp))
                 .background(SettingsPalette.Card)
                 .border(1.dp, SettingsPalette.Border, RoundedCornerShape(12.dp))
-                .padding(18.dp),
+                .padding(if (inMultiWindowMode) 12.dp else 18.dp),
         ) {
             LazyVerticalGrid(
-                columns = GridCells.Fixed(6),
+                columns = GridCells.Fixed(if (inMultiWindowMode) 2 else 6),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {

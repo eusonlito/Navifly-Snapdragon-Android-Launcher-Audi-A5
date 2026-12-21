@@ -1,7 +1,9 @@
 package com.lito.a5launcher
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.database.ContentObserver
 import android.net.ConnectivityManager
@@ -30,6 +32,7 @@ internal data class AdbWifiState(
     val localIpAddress: String? = null,
     val trustedSsid: String? = null,
     val endpoint: String? = null,
+    val portLookupTimedOut: Boolean = false,
 ) {
     val connectedToTrustedWifi: Boolean
         get() = !trustedSsid.isNullOrBlank() && connectedSsid == trustedSsid
@@ -54,10 +57,44 @@ internal fun shouldAutoEnableAdbWifi(
     return connectedSsid == trustedSsid
 }
 
+internal fun parseAdbPort(rawValue: String?): Int? {
+    val port = rawValue?.trim()?.toIntOrNull() ?: return null
+    return port.takeIf { it in 1..65535 }
+}
+
 internal fun formatAdbEndpoint(host: String?, port: Int): String? {
     val cleanHost = host?.trim().orEmpty()
-    if (cleanHost.isEmpty() || port <= 0) return null
+    if (cleanHost.isEmpty() || port !in 1..65535) return null
     return "$cleanHost:$port"
+}
+
+internal fun resolveAdbEndpointFromProperties(
+    localIp: String?,
+    tlsPortRaw: String?,
+    tcpPortRaw: String?,
+): String? {
+    val port = parseAdbPort(tlsPortRaw) ?: parseAdbPort(tcpPortRaw) ?: return null
+    return formatAdbEndpoint(localIp, port)
+}
+
+internal fun openWirelessDebuggingSettings(context: Context) {
+    val intent = Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS).apply {
+        putExtra(":settings:fragment_args_key", "toggle_adb_wireless")
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+    try {
+        context.startActivity(intent)
+    } catch (_: Exception) {
+        try {
+            context.startActivity(
+                Intent(Settings.ACTION_SETTINGS).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                },
+            )
+        } catch (_: Exception) {
+            // Settings activity unavailable on this build.
+        }
+    }
 }
 
 /**
@@ -65,8 +102,10 @@ internal fun formatAdbEndpoint(host: String?, port: Int): String? {
  * (`Settings.Global.adb_wifi_enabled`) whenever the head unit connects to the user's
  * trusted Wi-Fi SSID (requires one-time `WRITE_SECURE_SETTINGS` grant via ADB).
  *
- * Also supports on-demand mDNS (`_adb-tls-connect._tcp.`) discovery while System
- * Settings is open so the live `<ip>:<port>` is shown directly inside the launcher.
+ * Resolves the live `<ip>:<port>` via system properties (`service.adb.tls.port` /
+ * `service.adb.tcp.port`) and on-demand mDNS (`_adb-tls-connect._tcp.`) discovery,
+ * falling back cleanly to the local IP after a short timeout on phone hotspots that
+ * block mDNS multicast reflection.
  */
 internal class AdbWifiAutoController(
     private val context: Context,
@@ -84,12 +123,14 @@ internal class AdbWifiAutoController(
     @Volatile private var latestSsid: String? = null
     @Volatile private var latestIp: String? = null
     @Volatile private var latestEndpoint: String? = null
+    @Volatile private var portLookupTimedOut = false
     private var networkCallbackRegistered = false
     private var settingsObserverRegistered = false
     private var nsdDiscoveryActive = false
     private val nsdLock = Any()
     private var discoveryListener: NsdManager.DiscoveryListener? = null
     private val serviceCallbacks = LinkedHashMap<String, NsdManager.ServiceInfoCallback>()
+    private val scheduledProbes = mutableListOf<Runnable>()
 
     private val networkCallback = object : ConnectivityManager.NetworkCallback(
         FLAG_INCLUDE_LOCATION_INFO,
@@ -103,6 +144,7 @@ internal class AdbWifiAutoController(
             val wifiInfo = networkCapabilities.transportInfo as? WifiInfo
             latestSsid = normalizeWifiSsid(wifiInfo?.ssid)
             latestIp = readLocalIpv4(network)
+            tryReadEndpointFromSystemProperties()
             refreshAndMaybeAutoEnable()
         }
 
@@ -112,6 +154,7 @@ internal class AdbWifiAutoController(
                 latestSsid = null
                 latestIp = null
                 latestEndpoint = null
+                portLookupTimedOut = false
                 publishState()
             }
         }
@@ -119,11 +162,14 @@ internal class AdbWifiAutoController(
 
     private val adbWifiObserver = object : ContentObserver(mainHandler) {
         override fun onChange(selfChange: Boolean) {
-            if (!readAdbWifiEnabled()) {
+            val enabled = readAdbWifiEnabled()
+            if (!enabled) {
                 latestEndpoint = null
+                portLookupTimedOut = false
+                cancelScheduledProbes()
             }
             publishState()
-            if (nsdDiscoveryActive && readAdbWifiEnabled()) {
+            if (nsdDiscoveryActive && enabled) {
                 restartEndpointDiscovery()
             }
         }
@@ -155,6 +201,9 @@ internal class AdbWifiAutoController(
 
     fun refresh() {
         readInitialActiveWifi()
+        if (readAdbWifiEnabled()) {
+            tryReadEndpointFromSystemProperties()
+        }
         refreshAndMaybeAutoEnable()
     }
 
@@ -174,6 +223,8 @@ internal class AdbWifiAutoController(
         }.getOrDefault(false)
         if (!enabled) {
             latestEndpoint = null
+            portLookupTimedOut = false
+            cancelScheduledProbes()
         }
         publishState()
         if (enabled && nsdDiscoveryActive) {
@@ -199,12 +250,14 @@ internal class AdbWifiAutoController(
         if (nsdDiscoveryActive) return
         nsdDiscoveryActive = true
         if (readAdbWifiEnabled()) {
-            beginNsdDiscovery()
+            portLookupTimedOut = false
+            beginEndpointDiscovery()
         }
     }
 
     fun stopEndpointDiscovery() {
         nsdDiscoveryActive = false
+        cancelScheduledProbes()
         teardownNsdDiscovery()
     }
 
@@ -249,6 +302,7 @@ internal class AdbWifiAutoController(
             localIpAddress = latestIp,
             trustedSsid = readTrustedSsid(),
             endpoint = if (enabled) latestEndpoint else null,
+            portLookupTimedOut = enabled && latestEndpoint == null && portLookupTimedOut,
         )
     }
 
@@ -287,10 +341,68 @@ internal class AdbWifiAutoController(
             ?.hostAddress
     }.getOrNull()
 
+    @SuppressLint("PrivateApi")
+    private fun readSystemProperty(key: String): String? = runCatching {
+        val clazz = Class.forName("android.os.SystemProperties")
+        val getter = clazz.getMethod("get", String::class.java, String::class.java)
+        getter.invoke(null, key, "") as? String
+    }.getOrNull()
+
+    private fun tryReadEndpointFromSystemProperties(): Boolean {
+        val endpoint = resolveAdbEndpointFromProperties(
+            localIp = latestIp,
+            tlsPortRaw = readSystemProperty(PROP_ADB_TLS_PORT),
+            tcpPortRaw = readSystemProperty(PROP_ADB_TCP_PORT),
+        ) ?: return false
+        latestEndpoint = endpoint
+        portLookupTimedOut = false
+        publishState()
+        return true
+    }
+
     private fun restartEndpointDiscovery() {
+        cancelScheduledProbes()
         teardownNsdDiscovery()
+        portLookupTimedOut = false
         if (nsdDiscoveryActive && readAdbWifiEnabled()) {
-            beginNsdDiscovery()
+            beginEndpointDiscovery()
+        }
+    }
+
+    private fun beginEndpointDiscovery() {
+        publishState()
+        if (tryReadEndpointFromSystemProperties()) return
+        schedulePropertyProbesAndTimeout()
+        beginNsdDiscovery()
+    }
+
+    private fun schedulePropertyProbesAndTimeout() {
+        cancelScheduledProbes()
+        synchronized(scheduledProbes) {
+            PROPERTY_PROBE_DELAYS_MS.forEach { delayMs ->
+                val probe = Runnable {
+                    if (!nsdDiscoveryActive || !readAdbWifiEnabled() || latestEndpoint != null) return@Runnable
+                    tryReadEndpointFromSystemProperties()
+                }
+                scheduledProbes.add(probe)
+                mainHandler.postDelayed(probe, delayMs)
+            }
+            val timeout = Runnable {
+                if (!nsdDiscoveryActive || !readAdbWifiEnabled()) return@Runnable
+                if (latestEndpoint == null && !tryReadEndpointFromSystemProperties()) {
+                    portLookupTimedOut = true
+                    publishState()
+                }
+            }
+            scheduledProbes.add(timeout)
+            mainHandler.postDelayed(timeout, PORT_LOOKUP_TIMEOUT_MS)
+        }
+    }
+
+    private fun cancelScheduledProbes() {
+        synchronized(scheduledProbes) {
+            scheduledProbes.forEach { mainHandler.removeCallbacks(it) }
+            scheduledProbes.clear()
         }
     }
 
@@ -323,6 +435,7 @@ internal class AdbWifiAutoController(
                                 }
                                 formatAdbEndpoint(matchedHost, port)?.let { endpoint ->
                                     latestEndpoint = endpoint
+                                    portLookupTimedOut = false
                                     publishState()
                                 }
                             }
@@ -406,5 +519,9 @@ internal class AdbWifiAutoController(
         const val PREF_TRUSTED_SSID = "adb_wifi_trusted_ssid"
         const val SETTING_ADB_WIFI_ENABLED = "adb_wifi_enabled"
         const val ADB_TLS_SERVICE_TYPE = "_adb-tls-connect._tcp."
+        const val PROP_ADB_TLS_PORT = "service.adb.tls.port"
+        const val PROP_ADB_TCP_PORT = "service.adb.tcp.port"
+        val PROPERTY_PROBE_DELAYS_MS = longArrayOf(500L, 1_500L, 3_000L)
+        const val PORT_LOOKUP_TIMEOUT_MS = 4_000L
     }
 }

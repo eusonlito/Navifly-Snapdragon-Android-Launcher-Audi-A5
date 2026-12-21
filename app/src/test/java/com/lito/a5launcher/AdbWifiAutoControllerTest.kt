@@ -78,5 +78,38 @@ class AdbWifiAutoControllerTest {
         assertNull(formatAdbEndpoint("", 38051))
         assertNull(formatAdbEndpoint("10.65.220.120", 0))
         assertNull(formatAdbEndpoint("10.65.220.120", -1))
+        assertNull(formatAdbEndpoint("10.65.220.120", 70000))
+    }
+
+    @Test
+    fun `parseAdbPort parses valid TCP ports and rejects invalid values`() {
+        assertEquals(38051, parseAdbPort("38051"))
+        assertEquals(5555, parseAdbPort("  5555  "))
+        assertEquals(1, parseAdbPort("1"))
+        assertEquals(65535, parseAdbPort("65535"))
+        assertNull(parseAdbPort(null))
+        assertNull(parseAdbPort(""))
+        assertNull(parseAdbPort("0"))
+        assertNull(parseAdbPort("-1"))
+        assertNull(parseAdbPort("65536"))
+        assertNull(parseAdbPort("abc"))
+    }
+
+    @Test
+    fun `resolveAdbEndpointFromProperties prefers TLS port then TCP port`() {
+        assertEquals(
+            "10.65.220.120:41235",
+            resolveAdbEndpointFromProperties("10.65.220.120", "41235", "5555"),
+        )
+        assertEquals(
+            "10.65.220.120:5555",
+            resolveAdbEndpointFromProperties("10.65.220.120", "", "5555"),
+        )
+        assertEquals(
+            "10.65.220.120:5555",
+            resolveAdbEndpointFromProperties("10.65.220.120", "-1", "5555"),
+        )
+        assertNull(resolveAdbEndpointFromProperties("10.65.220.120", "", "-1"))
+        assertNull(resolveAdbEndpointFromProperties(null, "41235", "5555"))
     }
 }

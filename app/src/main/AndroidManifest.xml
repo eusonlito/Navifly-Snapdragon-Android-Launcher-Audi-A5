@@ -71,6 +71,22 @@
             </intent-filter>
         </activity>
 
+        <!-- Dedicated non-HOME Activity so A5 Cockpit always stays selectable in Recents
+             and Android's split-screen picker alongside Waze or other apps. -->
+        <activity
+            android:name="com.lito.a5launcher.SplitCockpitActivity"
+            android:exported="true"
+            android:label="@string/split_cockpit_name"
+            android:launchMode="singleTask"
+            android:resizeableActivity="true"
+            android:taskAffinity="com.lito.a5launcher.split"
+            android:theme="@style/Theme.A5Launcher">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
         <!-- Telemetry Service -->
         <service
             android:name="com.lito.a5launcher.TelemetryService"

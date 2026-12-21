@@ -529,4 +529,8 @@
     <string name="system_adb_wifi_auto_clear">Quitar Wi-Fi automática</string>
     <string name="system_adb_wifi_connect_wifi">Conéctate a la Wi-Fi de tu móvil para activarlo automáticamente</string>
     <string name="system_adb_wifi_waiting_port">Buscando puerto…</string>
+    <string name="system_adb_wifi_view_port">Ver puerto</string>
+    <string name="system_adb_wifi_open_settings">Ajustes</string>
+    <string name="split_cockpit_name">A5 Cockpit Split</string>
+    <string name="launcher_apps_split_screen">Pantalla dividida</string>
 </resources>

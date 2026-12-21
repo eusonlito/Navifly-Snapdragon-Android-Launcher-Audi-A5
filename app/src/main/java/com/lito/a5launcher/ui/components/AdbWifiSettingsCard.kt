@@ -2,6 +2,7 @@ package com.lito.a5launcher.ui.components
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
@@ -14,6 +15,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -34,6 +36,7 @@ internal fun AdbWifiSettingsCard(
     onSetEnabled: (Boolean) -> Unit,
     onSaveCurrentWifi: () -> Unit,
     onClearTrustedWifi: () -> Unit,
+    onOpenWirelessDebugging: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val offLabel = stringResource(R.string.system_adb_wifi_off)
@@ -44,7 +47,7 @@ internal fun AdbWifiSettingsCard(
         contentPadding = PaddingValues(horizontal = SettingsDimensions.CardPadding, vertical = 12.dp),
     ) {
         SettingsSectionTitle(stringResource(R.string.system_adb_wifi), SettingsIcons.Wifi) {
-            AdbWifiEndpointBadge(state)
+            AdbWifiEndpointBadge(state, onClick = onOpenWirelessDebugging)
         }
         Spacer(Modifier.height(8.dp))
 
@@ -149,27 +152,50 @@ internal fun AdbWifiSettingsCard(
 }
 
 @Composable
-private fun AdbWifiEndpointBadge(state: AdbWifiState) {
+private fun AdbWifiEndpointBadge(
+    state: AdbWifiState,
+    onClick: () -> Unit,
+) {
     val label = when {
         state.adbWifiEnabled && !state.endpoint.isNullOrBlank() -> state.endpoint
+        state.adbWifiEnabled && !state.localIpAddress.isNullOrBlank() && state.portLookupTimedOut ->
+            state.localIpAddress
         state.adbWifiEnabled && !state.localIpAddress.isNullOrBlank() ->
             stringResource(R.string.system_adb_wifi_waiting_port)
-        state.adbWifiEnabled -> stringResource(R.string.system_adb_wifi_on)
-        else -> null
-    } ?: return
+        state.adbWifiEnabled -> stringResource(R.string.system_adb_wifi_view_port)
+        else -> stringResource(R.string.system_adb_wifi_open_settings)
+    }
 
-    val accent = if (!state.endpoint.isNullOrBlank()) SettingsPalette.Success else SettingsPalette.Accent
-    Text(
-        text = label,
-        color = accent,
-        fontSize = 10.sp,
-        fontWeight = FontWeight.Bold,
-        fontFamily = FontFamily.Monospace,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
+    val accent = when {
+        state.adbWifiEnabled && !state.endpoint.isNullOrBlank() -> SettingsPalette.Success
+        state.adbWifiEnabled -> SettingsPalette.Accent
+        else -> SettingsPalette.MutedText
+    }
+    val shape = RoundedCornerShape(6.dp)
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
         modifier = Modifier
-            .clip(RoundedCornerShape(6.dp))
+            .clip(shape)
             .background(accent.copy(alpha = 0.14f))
-            .padding(horizontal = 8.dp, vertical = 2.dp),
-    )
+            .border(1.dp, accent.copy(alpha = 0.35f), shape)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 8.dp, vertical = 3.dp),
+    ) {
+        Icon(
+            imageVector = SettingsIcons.Gear,
+            contentDescription = stringResource(R.string.system_adb_wifi_open_settings),
+            tint = accent,
+            modifier = Modifier.size(11.dp),
+        )
+        Text(
+            text = label,
+            color = accent,
+            fontSize = 10.sp,
+            fontWeight = FontWeight.Bold,
+            fontFamily = FontFamily.Monospace,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
 }

@@ -338,12 +338,20 @@ class TelemetryService : Service() {
         private const val RANGE_PENDING_FUEL_BITS = "pending_fuel_bits"
         private const val FUNCTIONAL_EVENT_PREFS = "functional_event_settings"
         private const val CONSUMPTION_CALIBRATION_PREFS = "consumption_calibration"
+        private val visibleLauncherActivities = linkedSetOf<String>()
         private val launcherVisibleFlow = MutableStateFlow(true)
         private val floatingHudEnabledFlow = MutableStateFlow(true)
         private val overlayPermissionRefreshFlow = MutableStateFlow(0L)
 
-        fun setLauncherVisible(visible: Boolean) {
-            launcherVisibleFlow.value = visible
+        fun setLauncherVisible(activityKey: String, visible: Boolean) {
+            synchronized(visibleLauncherActivities) {
+                if (visible) {
+                    visibleLauncherActivities.add(activityKey)
+                } else {
+                    visibleLauncherActivities.remove(activityKey)
+                }
+                launcherVisibleFlow.value = visibleLauncherActivities.isNotEmpty()
+            }
             overlayPermissionRefreshFlow.value += 1L
         }
 
