@@ -52,9 +52,23 @@ import com.lito.a5launcher.ui.components.fuelSegments
 import com.lito.a5launcher.ui.components.oemStartupPresentation
 import kotlin.math.roundToInt
 
+/** Reference aspect ratio of the 2400×896 cockpit display. */
+private const val REFERENCE_ASPECT_RATIO = 2400f / 896f
+
 /** Share of the screen width taken by the command rail and by the value column. */
 private const val RAIL_WIDTH = .05f
 private const val COLUMN_WIDTH = .165f
+private const val REFERENCE_COLUMN_WIDTH_DP = 198f
+
+internal fun mapCommandRailWidthDp(heightDp: Float, availableWidthDp: Float): Float {
+    val safeHeight = heightDp.coerceAtLeast(1f)
+    val safeWidth = availableWidthDp.coerceAtLeast(1f)
+    val fullScreenRailWidth = safeHeight * REFERENCE_ASPECT_RATIO * RAIL_WIDTH
+    return fullScreenRailWidth.coerceAtMost(safeWidth * 0.30f)
+}
+
+internal fun mapSplitValueScale(columnWidthDp: Float): Float =
+    (columnWidthDp / REFERENCE_COLUMN_WIDTH_DP).coerceIn(0.76f, 1.0f)
 
 /** Margin between the column edges and its contents, and between its sections. */
 private val ColumnPadding = 12.dp
@@ -102,13 +116,15 @@ internal fun MapHomeLayout(
     BoxWithConstraints(modifier.fillMaxSize().background(tokens.background)) {
         val h = maxHeight
         val w = maxWidth
+        val railWidth = mapCommandRailWidthDp(h.value, w.value).dp
+        val referenceWidth = maxOf(w, h * REFERENCE_ASPECT_RATIO)
         Row(Modifier.fillMaxSize()) {
             HomeVerticalCommandRail(
                 state,
                 actions,
-                w,
+                referenceWidth,
                 Modifier
-                    .width(w * RAIL_WIDTH)
+                    .width(railWidth)
                     .fillMaxHeight()
                     .startupContentAlpha(state)
                     .zIndex(3f),
@@ -141,11 +157,93 @@ internal fun MapHomeLayout(
     }
 }
 
+/**
+ * Split-screen layout (e.g. 20/80 alongside Waze): renders the Map theme's
+ * full-size vertical command rail on the left followed directly by the value
+ * column, without mounting the launcher's own map.
+ */
 @Composable
-private fun SectionDivider() {
+internal fun MapSplitScreenLayout(
+    state: HomeState,
+    actions: HomeActions,
+    slots: HomeSlots,
+    modifier: Modifier = Modifier,
+) {
+    val tokens = LocalHomeTokens.current
+    BoxWithConstraints(modifier.fillMaxSize().background(tokens.background)) {
+        val h = maxHeight
+        val w = maxWidth
+        val railWidth = mapCommandRailWidthDp(h.value, w.value).dp
+        val referenceWidth = maxOf(w, h * REFERENCE_ASPECT_RATIO)
+        val columnWidth = (w - railWidth - 1.dp).coerceAtLeast(1.dp)
+        val scale = mapSplitValueScale(columnWidth.value)
+        val horizontalPadding = (ColumnPadding.value * scale).coerceAtLeast(8f).dp
+        val rowInset = (RowInset.value * scale).coerceAtLeast(4f).dp
+        val verticalGap = 8.dp
+        Row(Modifier.fillMaxSize()) {
+            HomeVerticalCommandRail(
+                state,
+                actions,
+                referenceWidth,
+                Modifier
+                    .width(railWidth)
+                    .fillMaxHeight()
+                    .startupContentAlpha(state)
+                    .zIndex(3f),
+            )
+            Box(
+                Modifier
+                    .width(1.dp)
+                    .fillMaxHeight()
+                    .background(tokens.divider),
+            )
+            Box(Modifier.weight(1f).fillMaxHeight()) {
+                Column(Modifier.fillMaxSize().padding(vertical = verticalGap)) {
+                    MapHeader(
+                        state,
+                        h,
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = horizontalPadding)
+                            .startupContentAlpha(state),
+                        scale = scale,
+                    )
+                    SectionDivider(horizontalPadding, verticalPadding = verticalGap)
+                    MapInstruments(
+                        state,
+                        h,
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = horizontalPadding)
+                            .startupOutlineAlpha(state.startupProgress),
+                        scale = scale,
+                        sectionGap = verticalGap,
+                    )
+                    SectionDivider(horizontalPadding, verticalPadding = verticalGap)
+                    MapValueRows(
+                        state,
+                        actions,
+                        h,
+                        Modifier.fillMaxWidth().weight(1f).startupContentAlpha(state),
+                        scale = scale,
+                        columnPadding = horizontalPadding,
+                        rowInset = rowInset,
+                    )
+                }
+                slots.mapOverlay(this, PaddingValues())
+            }
+        }
+    }
+}
+
+@Composable
+private fun SectionDivider(
+    horizontalPadding: Dp = ColumnPadding,
+    verticalPadding: Dp = SectionGap,
+) {
     Box(
         Modifier
-            .padding(horizontal = ColumnPadding, vertical = SectionGap)
+            .padding(horizontal = horizontalPadding, vertical = verticalPadding)
             .fillMaxWidth()
             .height(1.dp)
             .background(LocalHomeTokens.current.divider),
@@ -154,13 +252,18 @@ private fun SectionDivider() {
 
 /** Clock and outside temperature on one line, the date under them. */
 @Composable
-private fun MapHeader(state: HomeState, h: Dp, modifier: Modifier) {
+private fun MapHeader(
+    state: HomeState,
+    h: Dp,
+    modifier: Modifier,
+    scale: Float = 1f,
+) {
     val tokens = LocalHomeTokens.current
-    val timeSize = (h.value * .058f).sp
-    val temperatureSize = (h.value * .042f).sp
+    val timeSize = (h.value * .058f * scale).sp
+    val temperatureSize = (h.value * .042f * scale).sp
     // A long date, such as a Wednesday in September, shrinks to stay on its line.
     val date = state.date.value
-    val dateSize = (h.value * .027f).sp * (DATE_FULL_SIZE_CHARS / date.length).coerceAtMost(1f)
+    val dateSize = (h.value * .027f * scale).sp * (DATE_FULL_SIZE_CHARS / date.length).coerceAtMost(1f)
     Column(modifier) {
         // Both figures are bounded by their cap height, so their capitals share one centre line.
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -206,10 +309,16 @@ private fun MapHeader(state: HomeState, h: Dp, modifier: Modifier) {
 
 /** Speed with the gear beside it and RPM, each over a thin segmented bar. */
 @Composable
-private fun MapInstruments(state: HomeState, h: Dp, modifier: Modifier) {
+private fun MapInstruments(
+    state: HomeState,
+    h: Dp,
+    modifier: Modifier,
+    scale: Float = 1f,
+    sectionGap: Dp = SectionGap,
+) {
     val tokens = LocalHomeTokens.current
-    val speedSize = (h.value * .115f).sp
-    val rpmSize = (h.value * .062f).sp
+    val speedSize = (h.value * .115f * scale).sp
+    val rpmSize = (h.value * .062f * scale).sp
     val speedFraction = animatedGaugeFraction(state.speed, SPEED_DIAL_MAX_KMH, rpm = false)
     val rpmFraction = animatedGaugeFraction(state.rpm, RPM_SCALE_MAX, rpm = true)
     val redFrom = remember { redZoneStartIndex(RPM_RED_ZONE_FRACTION, RPM_SEGMENTS) }
@@ -226,7 +335,7 @@ private fun MapInstruments(state: HomeState, h: Dp, modifier: Modifier) {
             color = { _, active -> if (active) tokens.accent else tokens.gaugeTrack },
             modifier = Modifier.fillMaxWidth(),
         )
-        Spacer(Modifier.height(SectionGap))
+        Spacer(Modifier.height(sectionGap))
         MapRpmReading(state, rpmSize)
         Spacer(Modifier.height(BarGap))
         SegmentBar(
@@ -315,15 +424,24 @@ private fun SegmentBar(
  * Long-press drag reorders all of them.
  */
 @Composable
-private fun MapValueRows(state: HomeState, actions: HomeActions, h: Dp, modifier: Modifier) {
+private fun MapValueRows(
+    state: HomeState,
+    actions: HomeActions,
+    h: Dp,
+    modifier: Modifier,
+    scale: Float = 1f,
+    columnPadding: Dp = ColumnPadding,
+    rowInset: Dp = RowInset,
+) {
     val tokens = LocalHomeTokens.current
     val order = state.footerBlockOrder.value
     val visible = remember(order) { order.toSet() }
     val sizes = remember { mutableStateMapOf<FooterBlockItem, Int>() }
     val gapPx = with(LocalDensity.current) { 1.dp.roundToPx() }
-    val labelSize = (h.value * .026f).sp
-    val valueSize = (h.value * .045f).sp
-    Column(modifier.padding(horizontal = RowInset)) {
+    val labelSize = (h.value * .026f * scale).sp
+    val valueSize = (h.value * .045f * scale).sp
+    val innerHorizontalPadding = (columnPadding - rowInset).coerceAtLeast(2.dp)
+    Column(modifier.padding(horizontal = rowInset)) {
         order.forEachIndexed { index, item ->
             key(item) {
                 LinearReorderSlot(
@@ -340,16 +458,23 @@ private fun MapValueRows(state: HomeState, actions: HomeActions, h: Dp, modifier
                         .fillMaxWidth(),
                 ) {
                     when (item) {
-                        FooterBlockItem.FUEL -> MapFuelRow(state, valueSize)
-                        FooterBlockItem.WITNESSES -> MapWitnessRow(state)
-                        else -> MapValueRow(item, state, actions, labelSize, valueSize)
+                        FooterBlockItem.FUEL -> MapFuelRow(state, valueSize, innerHorizontalPadding)
+                        FooterBlockItem.WITNESSES -> MapWitnessRow(state, scale, innerHorizontalPadding)
+                        else -> MapValueRow(
+                            item,
+                            state,
+                            actions,
+                            labelSize,
+                            valueSize,
+                            innerHorizontalPadding,
+                        )
                     }
                 }
             }
             if (index != order.lastIndex) {
                 Box(
                     Modifier
-                        .padding(horizontal = ColumnPadding - RowInset)
+                        .padding(horizontal = innerHorizontalPadding)
                         .fillMaxWidth()
                         .height(1.dp)
                         .background(tokens.divider.copy(alpha = tokens.divider.alpha * .6f)),
@@ -366,6 +491,7 @@ private fun MapValueRow(
     actions: HomeActions,
     labelSize: TextUnit,
     valueSize: TextUnit,
+    horizontalPadding: Dp = ColumnPadding - RowInset,
 ) {
     val tokens = LocalHomeTokens.current
     val scope = blockStatisticsScope(item)
@@ -373,13 +499,13 @@ private fun MapValueRow(
         Modifier
             .fillMaxSize()
             .then(if (scope != null) Modifier.clickable { actions.onStatistics(scope) } else Modifier)
-            .padding(horizontal = ColumnPadding - RowInset),
+            .padding(horizontal = horizontalPadding),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         BlockIcon(item, tokens.accent, Modifier.size(rowIconSize(valueSize)))
         Spacer(Modifier.width(IconGap))
-        BlockLabel(blockLabel(item), labelSize)
-        Spacer(Modifier.weight(1f))
+        BlockLabel(blockLabel(item), labelSize, modifier = Modifier.weight(1f))
+        Spacer(Modifier.width(6.dp))
         val reading = rememberBlockReading(item, state)
         if (reading != null) {
             // The label and the pictogram already say what is measured: no unit.
@@ -403,7 +529,11 @@ private fun rowIconSize(valueSize: TextUnit): Dp =
 
 /** Pump, level bar and litres on one line; the bar starts where the labels do. */
 @Composable
-private fun MapFuelRow(state: HomeState, valueSize: TextUnit) {
+private fun MapFuelRow(
+    state: HomeState,
+    valueSize: TextUnit,
+    horizontalPadding: Dp = ColumnPadding - RowInset,
+) {
     val tokens = LocalHomeTokens.current
     val fuel = state.fuel.value
     val tone = fuelSegmentTone(fuelSegments(fuel))
@@ -412,7 +542,7 @@ private fun MapFuelRow(state: HomeState, valueSize: TextUnit) {
     // Room for two figures, so the bar keeps its length when the level drops below 10 L.
     val valueWidth = with(LocalDensity.current) { (valueSize.toPx() * 1.2f).toDp() }
     Row(
-        Modifier.fillMaxSize().padding(horizontal = ColumnPadding - RowInset),
+        Modifier.fillMaxSize().padding(horizontal = horizontalPadding),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         FuelPumpIcon(
@@ -435,11 +565,15 @@ private fun MapFuelRow(state: HomeState, valueSize: TextUnit) {
 
 /** Same witness set as the other themes, spread across the column. */
 @Composable
-private fun MapWitnessRow(state: HomeState) {
-    Box(Modifier.fillMaxSize().padding(horizontal = ColumnPadding - RowInset), contentAlignment = Alignment.Center) {
+private fun MapWitnessRow(
+    state: HomeState,
+    scale: Float = 1f,
+    horizontalPadding: Dp = ColumnPadding - RowInset,
+) {
+    Box(Modifier.fillMaxSize().padding(horizontal = horizontalPadding), contentAlignment = Alignment.Center) {
         WitnessGroup(
             state,
-            scale = WITNESS_SCALE,
+            scale = WITNESS_SCALE * scale,
             modifier = Modifier.fillMaxWidth(),
             arrangement = Arrangement.SpaceBetween,
         )

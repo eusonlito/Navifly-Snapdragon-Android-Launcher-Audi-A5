@@ -39,6 +39,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
@@ -589,6 +590,7 @@ internal fun BlockLabel(text: String, size: TextUnit, modifier: Modifier = Modif
         fontWeight = FontWeight.SemiBold,
         fontFamily = tokens.labelFamily,
         maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
         style = TightTextStyle,
         modifier = modifier.capHeightBounds(size),
     )

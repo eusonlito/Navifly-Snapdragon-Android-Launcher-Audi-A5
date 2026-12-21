@@ -4,6 +4,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.res.Configuration
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -20,6 +21,9 @@ import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.Modifier
 import androidx.core.content.ContextCompat
@@ -39,6 +43,7 @@ class MainActivity : ComponentActivity() {
     private val activityId = "A-${UUID.randomUUID().toString().take(8)}"
     private val lifecycleLogger by lazy { MapDebugLogger.get(this) }
     private var dashboardShown = false
+    private var inMultiWindowMode by mutableStateOf(false)
     private var unlockReceiver: BroadcastReceiver? = null
     private val unlockHandler = Handler(Looper.getMainLooper())
     private val unlockCheck = object : Runnable {
@@ -57,6 +62,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen()
         super.onCreate(savedInstanceState)
+        inMultiWindowMode = isInMultiWindowMode
 
         // 1. Force screen to stay on while driving / showing dashboard
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -125,7 +131,8 @@ class MainActivity : ComponentActivity() {
             A5LauncherTheme {
                 DashboardScreen(
                     viewModel = viewModel,
-                    modifier = Modifier.fillMaxSize()
+                    inMultiWindowMode = inMultiWindowMode,
+                    modifier = Modifier.fillMaxSize(),
                 )
             }
         }
@@ -171,9 +178,19 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        inMultiWindowMode = isInMultiWindowMode
         logLifecycle("RESUME | task=$taskId")
         TelemetryService.refreshOverlayPermission()
         showDashboardWhenUnlocked()
+    }
+
+    override fun onMultiWindowModeChanged(
+        isInMultiWindowMode: Boolean,
+        newConfig: Configuration,
+    ) {
+        super.onMultiWindowModeChanged(isInMultiWindowMode, newConfig)
+        inMultiWindowMode = isInMultiWindowMode
+        logLifecycle("MULTI_WINDOW | active=$isInMultiWindowMode")
     }
 
     override fun onDestroy() {

@@ -195,7 +195,11 @@ internal fun fuelSegmentTone(activeSegments: Int): FuelSegmentTone = when (activ
 }
 
 @Composable
-fun DashboardScreen(viewModel: LauncherViewModel, modifier: Modifier = Modifier) {
+fun DashboardScreen(
+    viewModel: LauncherViewModel,
+    modifier: Modifier = Modifier,
+    inMultiWindowMode: Boolean = false,
+) {
     val speedState = viewModel.speed.collectAsStateWithLifecycle()
     val rpmState = viewModel.rpm.collectAsStateWithLifecycle()
     val doorsState = viewModel.doorStatus.collectAsStateWithLifecycle()
@@ -762,23 +766,32 @@ fun DashboardScreen(viewModel: LauncherViewModel, modifier: Modifier = Modifier)
                     pendingRefuelConfirmation == null && !showManualPartialResetConfirmation &&
                     !homeState.assistantActive.value
             }
+            val effectiveHomeTokens = if (inMultiWindowMode) {
+                homeTokensFor(HomeTheme.MAP, dark = darkModeActive)
+            } else {
+                homeTokens
+            }
             CompositionLocalProvider(
-                LocalHomeTokens provides homeTokens,
+                LocalHomeTokens provides effectiveHomeTokens,
                 LocalIllustratedNight provides darkModeActive,
                 LocalTripArt provides tripArt,
             ) {
-                when (homeTheme) {
-                    HomeTheme.CLASSIC -> ClassicHomeLayout(homeState, homeActions, homeSlots)
-                    HomeTheme.HORIZON -> HorizonHomeLayout(homeState, homeActions, homeSlots)
-                    HomeTheme.FACETS -> FacetsHomeLayout(homeState, homeActions, homeSlots)
-                    HomeTheme.TELEMETRY -> TelemetryHomeLayout(homeState, homeActions, homeSlots)
-                    HomeTheme.MAP -> MapHomeLayout(homeState, homeActions, homeSlots)
-                    HomeTheme.SPORT_RS -> SportRsHomeLayout(homeState, homeActions, homeSlots)
-                    HomeTheme.SUBMARINE -> IllustratedHomeLayout(IllustratedStyle.SUBMARINE, homeState, homeActions, homeSlots)
-                    HomeTheme.MOON -> IllustratedHomeLayout(IllustratedStyle.MOON, homeState, homeActions, homeSlots)
-                    HomeTheme.GALAXY -> GalaxyHomeLayout(homeState, homeActions, homeSlots)
-                    HomeTheme.ADVENTURE -> AdventureHomeLayout(homeState, homeActions, homeSlots)
-                    HomeTheme.BLUE_LIGHT -> BlueHomeLayout(homeState, homeActions, homeSlots, dark = darkModeActive)
+                if (inMultiWindowMode) {
+                    MapSplitScreenLayout(homeState, homeActions, homeSlots)
+                } else {
+                    when (homeTheme) {
+                        HomeTheme.CLASSIC -> ClassicHomeLayout(homeState, homeActions, homeSlots)
+                        HomeTheme.HORIZON -> HorizonHomeLayout(homeState, homeActions, homeSlots)
+                        HomeTheme.FACETS -> FacetsHomeLayout(homeState, homeActions, homeSlots)
+                        HomeTheme.TELEMETRY -> TelemetryHomeLayout(homeState, homeActions, homeSlots)
+                        HomeTheme.MAP -> MapHomeLayout(homeState, homeActions, homeSlots)
+                        HomeTheme.SPORT_RS -> SportRsHomeLayout(homeState, homeActions, homeSlots)
+                        HomeTheme.SUBMARINE -> IllustratedHomeLayout(IllustratedStyle.SUBMARINE, homeState, homeActions, homeSlots)
+                        HomeTheme.MOON -> IllustratedHomeLayout(IllustratedStyle.MOON, homeState, homeActions, homeSlots)
+                        HomeTheme.GALAXY -> GalaxyHomeLayout(homeState, homeActions, homeSlots)
+                        HomeTheme.ADVENTURE -> AdventureHomeLayout(homeState, homeActions, homeSlots)
+                        HomeTheme.BLUE_LIGHT -> BlueHomeLayout(homeState, homeActions, homeSlots, dark = darkModeActive)
+                    }
                 }
                 VehicleSignalsHud(
                     turnSignalsState = turnSignalsState,
