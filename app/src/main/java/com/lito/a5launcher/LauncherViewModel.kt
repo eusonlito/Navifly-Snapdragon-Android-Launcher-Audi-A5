@@ -303,7 +303,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
      *    when custom snap overlays are active.
      */
     fun launchSplitScreenWithApp(packageName: String, label: String) {
-        viewModelScope.launch(Dispatchers.Main) {
+        viewModelScope.launch(Dispatchers.Main.immediate) {
             try {
                 if (!RecentAppsAccessibilityService.isConnected()) {
                     if (RecentAppsAccessibilityService.tryEnsureEnabledWithSecureSettings(context)) {

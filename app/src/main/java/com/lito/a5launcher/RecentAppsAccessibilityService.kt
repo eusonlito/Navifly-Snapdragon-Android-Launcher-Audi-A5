@@ -588,13 +588,15 @@ class RecentAppsAccessibilityService : AccessibilityService() {
         private const val STAGE_TIMEOUT_MS = 3_000L
         private const val DIVIDER_TIMEOUT_MS = 3_500L
         private const val DIVIDER_DRAG_DURATION_MS = 320L
-        private const val CURTAIN_POST_SETTLE_MS = 280L
+        private const val CURTAIN_POST_SETTLE_MS = 550L
         private const val MAX_TRAVERSAL_NODES = 250
 
         @Volatile
         private var activeService: RecentAppsAccessibilityService? = null
 
         fun isConnected(): Boolean = activeService != null
+
+        internal fun activeWindowContext(): Context? = activeService
 
         fun openNativeRecentApps(): Boolean =
             activeService?.performGlobalAction(GLOBAL_ACTION_RECENTS) == true

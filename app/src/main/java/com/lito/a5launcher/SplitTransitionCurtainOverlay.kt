@@ -2,6 +2,7 @@ package com.lito.a5launcher
 
 import android.animation.Animator
 import android.animation.AnimatorListenerAdapter
+import android.animation.ValueAnimator
 import android.content.Context
 import android.content.res.ColorStateList
 import android.graphics.PixelFormat
@@ -19,24 +20,25 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
-
 import java.lang.ref.WeakReference
 
 /**
- * Non-interactive dark transition curtain displayed while Android pairs A5 Cockpit and the
- * chosen navigation/media app into split-screen via Recents.
+ * Non-interactive, fully opaque black transition curtain displayed while Android pairs
+ * A5 Cockpit and the chosen navigation/media app into split-screen via Recents.
  *
- * Because the window uses `FLAG_NOT_FOCUSABLE | FLAG_NOT_TOUCHABLE` and hides itself from
- * Accessibility (`IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS`), both Accessibility
- * node actions and divider drag gestures pass through unimpeded underneath.
+ * Uses `TYPE_ACCESSIBILITY_OVERLAY` when `RecentAppsAccessibilityService` is bound (higher
+ * trusted Z-layer, unaffected by untrusted overlay restrictions) and falls back to
+ * `TYPE_APPLICATION_OVERLAY` otherwise. Because `FLAG_NOT_FOCUSABLE | FLAG_NOT_TOUCHABLE`
+ * and `IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS` are set, Accessibility actions and
+ * split-divider gestures pass through unimpeded underneath.
  */
 internal object SplitTransitionCurtainOverlay {
     private const val TAG = "SplitCurtain"
-    private const val MAX_VISIBLE_DURATION_MS = 5_500L
-    private const val FADE_OUT_DURATION_MS = 220L
+    private const val MAX_VISIBLE_DURATION_MS = 6_000L
+    private const val FADE_OUT_DURATION_MS = 180L
 
-    private const val COLOR_BACKDROP = 0xFF060A11.toInt()
-    private const val COLOR_CARD_BG = 0xFF0E1624.toInt()
+    private const val COLOR_BACKDROP = 0xFF000000.toInt()
+    private const val COLOR_CARD_BG = 0xFF0A101B.toInt()
     private const val COLOR_CARD_BORDER = 0xFF263850.toInt()
     private const val COLOR_ACCENT = 0xFF00D4FF.toInt()
     private const val COLOR_TITLE = 0xFFF1F5F9.toInt()
@@ -44,9 +46,11 @@ internal object SplitTransitionCurtainOverlay {
 
     private class ActiveCurtain(
         val windowManager: WindowManager,
+        val layoutParams: WindowManager.LayoutParams,
         val root: FrameLayout,
         val titleView: TextView,
         val subtitleView: TextView,
+        var fadeAnimator: ValueAnimator? = null,
         var dismissing: Boolean = false,
     )
 
@@ -61,37 +65,53 @@ internal object SplitTransitionCurtainOverlay {
     ) {
         val appContext = context.applicationContext
         runOnMain {
-            if (!Settings.canDrawOverlays(appContext)) return@runOnMain
-            val wm = appContext.getSystemService(WindowManager::class.java) ?: return@runOnMain
             cancelFailsafe()
 
             val existing = activeCurtainRef?.get()
             if (existing != null && existing.root.isAttachedToWindow) {
                 existing.dismissing = false
-                existing.root.animate().cancel()
-                existing.root.alpha = 1f
+                existing.fadeAnimator?.cancel()
+                existing.fadeAnimator = null
+                existing.layoutParams.alpha = 1f
+                existing.layoutParams.dimAmount = 1f
+                runCatching { existing.windowManager.updateViewLayout(existing.root, existing.layoutParams) }.let { }
                 existing.titleView.text = title
                 existing.subtitleView.text = subtitle
                 scheduleFailsafe()
                 return@runOnMain
             }
 
-            val active = buildCurtain(appContext, wm, title, subtitle)
+            val a11yContext = RecentAppsAccessibilityService.activeWindowContext()
+            val windowType: Int
+            val wm: WindowManager
+            if (a11yContext != null) {
+                windowType = WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY
+                wm = a11yContext.getSystemService(WindowManager::class.java) ?: return@runOnMain
+            } else {
+                if (!Settings.canDrawOverlays(appContext)) return@runOnMain
+                windowType = WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+                wm = appContext.getSystemService(WindowManager::class.java) ?: return@runOnMain
+            }
+
             val params = WindowManager.LayoutParams(
                 WindowManager.LayoutParams.MATCH_PARENT,
                 WindowManager.LayoutParams.MATCH_PARENT,
-                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                windowType,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                     WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
                     WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-                    WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
-                PixelFormat.TRANSLUCENT,
+                    WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
+                    WindowManager.LayoutParams.FLAG_DIM_BEHIND,
+                PixelFormat.OPAQUE,
             ).apply {
                 gravity = Gravity.TOP or Gravity.START
+                alpha = 1f
+                dimAmount = 1f
                 layoutInDisplayCutoutMode =
                     WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
             }
 
+            val active = buildCurtain(appContext, wm, params, title, subtitle)
             try {
                 // Keep ActiveCurtain reachable while root is attached to WindowManager.
                 active.root.tag = active
@@ -99,7 +119,7 @@ internal object SplitTransitionCurtainOverlay {
                 activeCurtainRef = WeakReference(active)
                 scheduleFailsafe()
             } catch (e: Exception) {
-                Log.w(TAG, "Unable to show split transition curtain: ${e.message}")
+                Log.w(TAG, "Unable to show split transition curtain (type=$windowType): ${e.message}")
                 active.root.tag = null
                 activeCurtainRef = null
             }
@@ -115,7 +135,8 @@ internal object SplitTransitionCurtainOverlay {
             }
             val view = active.root
             if (!fadeOut) {
-                view.animate().cancel()
+                active.fadeAnimator?.cancel()
+                active.fadeAnimator = null
                 removeViewSafely(active.windowManager, view)
                 view.tag = null
                 activeCurtainRef = null
@@ -123,10 +144,19 @@ internal object SplitTransitionCurtainOverlay {
             }
             if (active.dismissing) return@runOnMain
             active.dismissing = true
-            view.animate()
-                .alpha(0f)
-                .setDuration(FADE_OUT_DURATION_MS)
-                .setListener(
+            val animator = ValueAnimator.ofFloat(1f, 0f).apply {
+                duration = FADE_OUT_DURATION_MS
+                addUpdateListener { anim ->
+                    if (view.isAttachedToWindow) {
+                        val level = (anim.animatedValue as Float).coerceIn(0f, 1f)
+                        active.layoutParams.alpha = level
+                        active.layoutParams.dimAmount = level
+                        runCatching {
+                            active.windowManager.updateViewLayout(view, active.layoutParams)
+                        }.let { }
+                    }
+                }
+                addListener(
                     object : AnimatorListenerAdapter() {
                         override fun onAnimationEnd(animation: Animator) {
                             if (activeCurtainRef?.get() === active) {
@@ -141,13 +171,16 @@ internal object SplitTransitionCurtainOverlay {
                         }
                     },
                 )
-                .start()
+            }
+            active.fadeAnimator = animator
+            animator.start()
         }
     }
 
     private fun buildCurtain(
         context: Context,
         windowManager: WindowManager,
+        layoutParams: WindowManager.LayoutParams,
         title: String,
         subtitle: String,
     ): ActiveCurtain {
@@ -213,6 +246,7 @@ internal object SplitTransitionCurtainOverlay {
         root.addView(card, cardParams)
         return ActiveCurtain(
             windowManager = windowManager,
+            layoutParams = layoutParams,
             root = root,
             titleView = titleText,
             subtitleView = subtitleText,
