@@ -37,6 +37,8 @@ import com.lito.a5launcher.functional.SharedPreferencesFunctionalEventStore
 import com.lito.a5launcher.functional.VehicleTraceRecorder
 import com.lito.a5launcher.functional.applyFuelDecisionAndRecordPartialReset
 import com.lito.a5launcher.functional.toDiagnosticJson
+import com.lito.a5launcher.model.ClimateAirflow
+import com.lito.a5launcher.model.ClimateTemperature
 import com.lito.a5launcher.model.DoorStatus
 import com.lito.a5launcher.model.ParkingRadarState
 import com.lito.a5launcher.model.TurnSignalsState
@@ -82,6 +84,42 @@ internal data class FrontClimateDecision(
     val openedPanel: Boolean,
 )
 
+internal fun mergeFrontClimateFields(
+    current: VehicleClimateState,
+    incoming: VehicleClimateState,
+): VehicleClimateState {
+    val mergedLeftTemp = incoming.leftTemp ?: current.leftTemp
+    val mergedRightTemp = incoming.rightTemp ?: current.rightTemp
+    val incomingLeftAirflowPresent = incoming.leftAirflow.anyDirection
+    val mergedLeftAirflow = if (incomingLeftAirflowPresent) incoming.leftAirflow else current.leftAirflow
+    val incomingRightAirflowPresent = incoming.rightAirflow.anyDirection
+    val mergedRightAirflow = if (incomingRightAirflowPresent) incoming.rightAirflow else current.rightAirflow
+    val incomingLeftFanPresent = (incoming.leftFanSpeed ?: 0) > 0 || incoming.leftFanAuto
+    val mergedLeftFanSpeed = if (incomingLeftFanPresent) {
+        incoming.leftFanSpeed
+    } else {
+        current.leftFanSpeed ?: incoming.leftFanSpeed
+    }
+    val mergedLeftFanAuto = if (incomingLeftFanPresent) incoming.leftFanAuto else current.leftFanAuto
+    val incomingRightFanPresent = (incoming.rightFanSpeed ?: 0) > 0 || incoming.rightFanAuto
+    val mergedRightFanSpeed = if (incomingRightFanPresent) {
+        incoming.rightFanSpeed
+    } else {
+        current.rightFanSpeed ?: incoming.rightFanSpeed
+    }
+    val mergedRightFanAuto = if (incomingRightFanPresent) incoming.rightFanAuto else current.rightFanAuto
+    return incoming.copy(
+        leftTemp = mergedLeftTemp,
+        rightTemp = mergedRightTemp,
+        leftAirflow = mergedLeftAirflow,
+        rightAirflow = mergedRightAirflow,
+        leftFanSpeed = mergedLeftFanSpeed,
+        leftFanAuto = mergedLeftFanAuto,
+        rightFanSpeed = mergedRightFanSpeed,
+        rightFanAuto = mergedRightFanAuto,
+    )
+}
+
 internal fun evaluateFrontClimateUpdate(
     current: VehicleClimateState,
     incoming: VehicleClimateState,
@@ -90,29 +128,30 @@ internal fun evaluateFrontClimateUpdate(
     engineRunning: Boolean = true,
     elapsedSinceEngineTransitionMs: Long = Long.MAX_VALUE,
 ): FrontClimateDecision {
-    val suppressPowerOff = !incoming.powerOn
+    val mergedIncoming = mergeFrontClimateFields(current, incoming)
+    val suppressPowerOff = !mergedIncoming.powerOn
     val suppressEngineTransition =
         elapsedSinceEngineTransitionMs in 0L until ENGINE_TRANSITION_CLIMATE_SUPPRESS_MS
     val suppressStoppedHydrationOrPowerOn = !engineRunning &&
         (!hasHydratedFrontClimate || !current.powerOn) &&
-        incoming.powerOn
+        mergedIncoming.powerOn
     val suppressStartupHydration = !hasHydratedFrontClimate &&
         elapsedSinceServiceStartMs in 0L until STARTUP_CLIMATE_SUPPRESS_MS &&
-        !incoming.menuOn
-    val sameContent = incoming.sameContentAs(current)
+        !mergedIncoming.menuOn
+    val sameContent = mergedIncoming.sameContentAs(current)
     val suppressed = suppressPowerOff ||
         suppressEngineTransition ||
         suppressStoppedHydrationOrPowerOn ||
         suppressStartupHydration
     val isUserAdjustment = !suppressed &&
-        (!hasHydratedFrontClimate || !sameContent || incoming.menuOn)
+        (!hasHydratedFrontClimate || !sameContent || mergedIncoming.menuOn)
     val nextInteractionSequence = if (isUserAdjustment) {
         current.interactionSequence + 1L
     } else {
         current.interactionSequence
     }
     return FrontClimateDecision(
-        resolved = incoming.copy(interactionSequence = nextInteractionSequence),
+        resolved = mergedIncoming.copy(interactionSequence = nextInteractionSequence),
         suppressPowerOff = suppressPowerOff,
         suppressEngineTransition = suppressEngineTransition,
         suppressStoppedHydrationOrPowerOn = suppressStoppedHydrationOrPowerOn,
@@ -338,19 +377,38 @@ class TelemetryService : Service() {
         private const val RANGE_PENDING_FUEL_BITS = "pending_fuel_bits"
         private const val FUNCTIONAL_EVENT_PREFS = "functional_event_settings"
         private const val CONSUMPTION_CALIBRATION_PREFS = "consumption_calibration"
-        private val visibleLauncherActivities = linkedSetOf<String>()
+        private const val CLIMATE_CACHE_PREFS = "climate_last_known"
+        private const val CLIMATE_LEFT_TEMP = "left_temp"
+        private const val CLIMATE_RIGHT_TEMP = "right_temp"
+        private const val CLIMATE_LEFT_AIRFLOW = "left_airflow"
+        private const val CLIMATE_RIGHT_AIRFLOW = "right_airflow"
+        private const val CLIMATE_LEFT_FAN_SPEED = "left_fan_speed"
+        private const val CLIMATE_LEFT_FAN_AUTO = "left_fan_auto"
+        private const val CLIMATE_RIGHT_FAN_SPEED = "right_fan_speed"
+        private const val CLIMATE_RIGHT_FAN_AUTO = "right_fan_auto"
+        private val visibleMainActivities = linkedSetOf<String>()
+        private val visibleSplitActivities = linkedSetOf<String>()
         private val launcherVisibleFlow = MutableStateFlow(true)
+        private val splitCockpitVisibleFlow = MutableStateFlow(false)
         private val floatingHudEnabledFlow = MutableStateFlow(true)
         private val overlayPermissionRefreshFlow = MutableStateFlow(0L)
 
-        fun setLauncherVisible(activityKey: String, visible: Boolean) {
-            synchronized(visibleLauncherActivities) {
+        fun setLauncherVisible(
+            activityKey: String,
+            visible: Boolean,
+            splitCockpit: Boolean = false,
+        ) {
+            synchronized(visibleMainActivities) {
+                val target = if (splitCockpit) visibleSplitActivities else visibleMainActivities
                 if (visible) {
-                    visibleLauncherActivities.add(activityKey)
+                    target.add(activityKey)
                 } else {
-                    visibleLauncherActivities.remove(activityKey)
+                    target.remove(activityKey)
                 }
-                launcherVisibleFlow.value = visibleLauncherActivities.isNotEmpty()
+                launcherVisibleFlow.value =
+                    visibleMainActivities.isNotEmpty() || visibleSplitActivities.isNotEmpty()
+                splitCockpitVisibleFlow.value =
+                    visibleSplitActivities.isNotEmpty() && visibleMainActivities.isEmpty()
             }
             overlayPermissionRefreshFlow.value += 1L
         }
@@ -889,6 +947,7 @@ class TelemetryService : Service() {
         serviceCreatedAtElapsedMs = SystemClock.elapsedRealtime()
         Log.i(TAG, "Creating TelemetryService...")
         startAsForegroundService()
+        restoreLastKnownClimateSeed()
         initializeFunctionalEvents()
         adbWifiAutoController = AdbWifiAutoController(this).also { it.start() }
         val refuelState = refuelStore.read()
@@ -939,6 +998,7 @@ class TelemetryService : Service() {
         floatingOverlayController = FloatingCockpitOverlayController(
             context = this,
             launcherVisibleFlow = launcherVisibleFlow,
+            splitCockpitVisibleFlow = splitCockpitVisibleFlow,
             hudEnabledFlow = floatingHudEnabledFlow,
             permissionRefreshFlow = overlayPermissionRefreshFlow,
             rpmFlow = rpmFlow,
@@ -1324,6 +1384,7 @@ class TelemetryService : Service() {
                         resolved.interactionSequence != current.interactionSequence
                     ) {
                         _climateFlow.value = resolved
+                        persistLastKnownClimateSeed(resolved)
                     }
                     if (rawHex != lastTracedFrontClimateHex) {
                         lastTracedFrontClimateHex = rawHex
@@ -2156,5 +2217,93 @@ class TelemetryService : Service() {
             cursor?.close()
         }
     }
+
+    private fun restoreLastKnownClimateSeed() {
+        val prefs = getSharedPreferences(CLIMATE_CACHE_PREFS, MODE_PRIVATE)
+        val leftTemp = decodeCachedClimateTemp(prefs.getString(CLIMATE_LEFT_TEMP, null))
+        val rightTemp = decodeCachedClimateTemp(prefs.getString(CLIMATE_RIGHT_TEMP, null))
+        val leftAirflow = decodeCachedClimateAirflow(prefs.getInt(CLIMATE_LEFT_AIRFLOW, 0))
+        val rightAirflow = decodeCachedClimateAirflow(prefs.getInt(CLIMATE_RIGHT_AIRFLOW, 0))
+        val leftFanSpeed = prefs.getInt(CLIMATE_LEFT_FAN_SPEED, -1).takeIf { it > 0 }
+        val leftFanAuto = prefs.getBoolean(CLIMATE_LEFT_FAN_AUTO, false)
+        val rightFanSpeed = prefs.getInt(CLIMATE_RIGHT_FAN_SPEED, -1).takeIf { it > 0 }
+        val rightFanAuto = prefs.getBoolean(CLIMATE_RIGHT_FAN_AUTO, false)
+        if (
+            leftTemp != null ||
+            rightTemp != null ||
+            leftAirflow.anyDirection ||
+            rightAirflow.anyDirection ||
+            leftFanSpeed != null ||
+            leftFanAuto ||
+            rightFanSpeed != null ||
+            rightFanAuto
+        ) {
+            _climateFlow.value = VehicleClimateState(
+                available = false,
+                powerOn = false,
+                leftTemp = leftTemp,
+                rightTemp = rightTemp,
+                leftAirflow = leftAirflow,
+                rightAirflow = rightAirflow,
+                leftFanSpeed = leftFanSpeed,
+                leftFanAuto = leftFanAuto,
+                rightFanSpeed = rightFanSpeed,
+                rightFanAuto = rightFanAuto,
+                interactionSequence = 0L,
+            )
+        }
+    }
+
+    private fun persistLastKnownClimateSeed(climate: VehicleClimateState) {
+        val prefs = getSharedPreferences(CLIMATE_CACHE_PREFS, MODE_PRIVATE)
+        prefs.edit {
+            encodeCachedClimateTemp(climate.leftTemp)?.let { putString(CLIMATE_LEFT_TEMP, it) }
+            encodeCachedClimateTemp(climate.rightTemp)?.let { putString(CLIMATE_RIGHT_TEMP, it) }
+            if (climate.leftAirflow.anyDirection) {
+                putInt(CLIMATE_LEFT_AIRFLOW, encodeCachedClimateAirflow(climate.leftAirflow))
+            }
+            if (climate.rightAirflow.anyDirection) {
+                putInt(CLIMATE_RIGHT_AIRFLOW, encodeCachedClimateAirflow(climate.rightAirflow))
+            }
+            if ((climate.leftFanSpeed ?: 0) > 0 || climate.leftFanAuto) {
+                putInt(CLIMATE_LEFT_FAN_SPEED, climate.leftFanSpeed ?: 0)
+                putBoolean(CLIMATE_LEFT_FAN_AUTO, climate.leftFanAuto)
+            }
+            if ((climate.rightFanSpeed ?: 0) > 0 || climate.rightFanAuto) {
+                putInt(CLIMATE_RIGHT_FAN_SPEED, climate.rightFanSpeed ?: 0)
+                putBoolean(CLIMATE_RIGHT_FAN_AUTO, climate.rightFanAuto)
+            }
+        }
+    }
+
+    private fun encodeCachedClimateTemp(temp: ClimateTemperature?): String? = when (temp) {
+        null -> null
+        ClimateTemperature.Lo -> "LO"
+        ClimateTemperature.Hi -> "HI"
+        is ClimateTemperature.Celsius -> temp.value.toString()
+    }
+
+    private fun decodeCachedClimateTemp(raw: String?): ClimateTemperature? = when (raw) {
+        null -> null
+        "LO" -> ClimateTemperature.Lo
+        "HI" -> ClimateTemperature.Hi
+        else -> raw.toDoubleOrNull()?.takeIf { it.isFinite() }?.let { ClimateTemperature.Celsius(it) }
+    }
+
+    private fun encodeCachedClimateAirflow(airflow: ClimateAirflow): Int {
+        var mask = 0
+        if (airflow.up) mask = mask or 0x08
+        if (airflow.front) mask = mask or 0x04
+        if (airflow.down) mask = mask or 0x02
+        if (airflow.auto) mask = mask or 0x01
+        return mask
+    }
+
+    private fun decodeCachedClimateAirflow(mask: Int): ClimateAirflow = ClimateAirflow(
+        up = mask and 0x08 != 0,
+        front = mask and 0x04 != 0,
+        down = mask and 0x02 != 0,
+        auto = mask and 0x01 != 0,
+    )
 
 }

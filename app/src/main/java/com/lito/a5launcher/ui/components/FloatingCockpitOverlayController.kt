@@ -151,6 +151,28 @@ internal fun shouldShowFloatingHud(
     canDrawOverlays: Boolean,
 ): Boolean = !launcherVisible && enabled && canDrawOverlays
 
+internal fun shouldShowFloatingVehicleModals(
+    launcherVisible: Boolean,
+    splitCockpitVisible: Boolean,
+    hudEnabled: Boolean,
+    canDrawOverlays: Boolean,
+): Boolean = canDrawOverlays && (splitCockpitVisible || (!launcherVisible && hudEnabled))
+
+internal fun computeFloatingModalOffsetX(
+    splitCockpitVisible: Boolean,
+    screenWidthPx: Int,
+    modalWidthPx: Int,
+    marginPx: Int,
+): Int {
+    if (!splitCockpitVisible) return 0
+    // In 20/80 split-screen, center the modal over the right 80% pane so the left 20%
+    // A5 Cockpit telemetry strip remains unobstructed.
+    val desiredCenterX = (screenWidthPx * 0.60f).roundToInt()
+    val rawOffset = desiredCenterX - (screenWidthPx / 2)
+    val maxOffset = ((screenWidthPx - modalWidthPx) / 2 - marginPx).coerceAtLeast(0)
+    return rawOffset.coerceIn(-maxOffset, maxOffset)
+}
+
 internal fun shouldShowFloatingHudDock(
     hudActive: Boolean,
     dismissedForSession: Boolean,
@@ -302,6 +324,7 @@ internal fun computeFreeResizeDrag(
 internal class FloatingCockpitOverlayController(
     private val context: Context,
     private val launcherVisibleFlow: StateFlow<Boolean>,
+    private val splitCockpitVisibleFlow: StateFlow<Boolean> = MutableStateFlow(false),
     private val hudEnabledFlow: StateFlow<Boolean>,
     private val permissionRefreshFlow: StateFlow<Long>,
     private val rpmFlow: StateFlow<Int>,
@@ -333,11 +356,14 @@ internal class FloatingCockpitOverlayController(
     private val mainScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     private var hudActive = false
+    private var modalsActive = false
+    private var splitCockpitActive = false
     private var hudWindow: AttachedOverlayWindow? = null
     private val pendingSwapOldWindows = mutableListOf<AttachedOverlayWindow>()
     private var hudMovedSinceLastAnchor = false
     private var modalWindow: AttachedOverlayWindow? = null
     private var currentModalKind = FloatingModalKind.NONE
+    private var currentModalSplitCockpit = false
 
     private val hudExpandedFlow = MutableStateFlow(true)
     private val hudDismissedForSessionFlow = MutableStateFlow(false)
@@ -356,30 +382,48 @@ internal class FloatingCockpitOverlayController(
         mainScope.launch {
             combine(
                 launcherVisibleFlow,
+                splitCockpitVisibleFlow,
                 hudEnabledFlow,
                 permissionRefreshFlow,
-            ) { launcherVisible, enabled, _ ->
-                launcherVisible to shouldShowFloatingHud(
+            ) { launcherVisible, splitCockpitVisible, enabled, _ ->
+                val canDraw = Settings.canDrawOverlays(context)
+                val dockActive = shouldShowFloatingHud(
                     launcherVisible = launcherVisible,
                     enabled = enabled,
-                    canDrawOverlays = Settings.canDrawOverlays(context),
+                    canDrawOverlays = canDraw,
                 )
-            }.collect { (launcherVisible, active) ->
+                val vehicleModalsActive = shouldShowFloatingVehicleModals(
+                    launcherVisible = launcherVisible,
+                    splitCockpitVisible = splitCockpitVisible,
+                    hudEnabled = enabled,
+                    canDrawOverlays = canDraw,
+                )
+                Triple(
+                    launcherVisible to splitCockpitVisible,
+                    dockActive,
+                    vehicleModalsActive,
+                )
+            }.collect { (visibility, dockActive, vehicleModalsActive) ->
+                val (launcherVisible, splitCockpitVisible) = visibility
                 if (launcherVisible) {
                     // Restore HUD visibility for the next time an external app is opened.
                     hudDismissedForSessionFlow.value = false
                     hudResizeModeFlow.value = false
                 }
-                hudActive = active
-                if (active) {
+                hudActive = dockActive
+                modalsActive = vehicleModalsActive
+                splitCockpitActive = splitCockpitVisible
+                if (dockActive) {
                     syncHudDockWindow()
                 } else {
+                    hudResizeModeFlow.value = false
+                    detachHudDock()
+                }
+                if (!vehicleModalsActive) {
                     climateAutoHideJob?.cancel()
                     climateModalVisible.value = false
                     parkingModalDismissed.value = false
-                    hudResizeModeFlow.value = false
                     detachModalWindow()
-                    detachHudDock()
                 }
                 syncModalWindow()
             }
@@ -415,10 +459,10 @@ internal class FloatingCockpitOverlayController(
                 val seq = climate.interactionSequence
                 if (seq <= lastClimateSequenceSeen) return@collect
                 lastClimateSequenceSeen = seq
-                if (!hudActive || !climate.available || !climate.powerOn) return@collect
+                if (!modalsActive || !climate.available || !climate.powerOn) return@collect
                 climateModalVisible.value = true
                 onClimateOverlayVisibility?.invoke(
-                    "floating_hud",
+                    if (splitCockpitActive) "split_floating_hud" else "floating_hud",
                     true,
                     seq,
                     climate.powerOn,
@@ -429,7 +473,7 @@ internal class FloatingCockpitOverlayController(
                     delay(CLIMATE_PANEL_AUTO_HIDE_MS)
                     climateModalVisible.value = false
                     onClimateOverlayVisibility?.invoke(
-                        "floating_hud",
+                        if (splitCockpitActive) "split_floating_hud" else "floating_hud",
                         false,
                         seq,
                         climateFlow.value.powerOn,
@@ -847,21 +891,32 @@ internal class FloatingCockpitOverlayController(
     private fun syncModalWindow() {
         val parkingActive = parkingRadarFlow.value.shouldDisplay && !parkingModalDismissed.value
         val desired = resolveFloatingModalKind(
-            hudActive = hudActive,
+            hudActive = modalsActive,
             parkingActive = parkingActive,
             climateActive = climateModalVisible.value,
         )
-        if (desired == currentModalKind) return
+        if (desired == currentModalKind && currentModalSplitCockpit == splitCockpitActive) return
         detachModalWindow()
         currentModalKind = desired
+        currentModalSplitCockpit = splitCockpitActive
         hudWindow?.rootView?.visibility =
             if (desired == FloatingModalKind.NONE) View.VISIBLE else View.GONE
         if (desired == FloatingModalKind.NONE || !Settings.canDrawOverlays(context)) return
 
         val bounds = windowManager.currentWindowMetrics.bounds
         val density = context.resources.displayMetrics.density
-        val targetWidth = (660f * density).roundToInt().coerceAtMost((bounds.width() * 0.88f).roundToInt())
-        val targetHeight = (420f * density).roundToInt().coerceAtMost((bounds.height() * 0.88f).roundToInt())
+        val maxWidthFraction = if (splitCockpitActive) 0.74f else 0.88f
+        val targetWidth = (660f * density).roundToInt()
+            .coerceAtMost((bounds.width() * maxWidthFraction).roundToInt())
+        val targetHeight = (420f * density).roundToInt()
+            .coerceAtMost((bounds.height() * 0.88f).roundToInt())
+        val marginPx = (SCREEN_EDGE_MARGIN_DP * density).roundToInt()
+        val offsetX = computeFloatingModalOffsetX(
+            splitCockpitVisible = splitCockpitActive,
+            screenWidthPx = bounds.width(),
+            modalWidthPx = targetWidth,
+            marginPx = marginPx,
+        )
 
         val params = WindowManager.LayoutParams(
             targetWidth,
@@ -873,6 +928,7 @@ internal class FloatingCockpitOverlayController(
             PixelFormat.TRANSLUCENT,
         ).apply {
             gravity = Gravity.CENTER
+            x = offsetX
         }
 
         modalWindow = createOverlayWindow(params = params, draggable = false) {

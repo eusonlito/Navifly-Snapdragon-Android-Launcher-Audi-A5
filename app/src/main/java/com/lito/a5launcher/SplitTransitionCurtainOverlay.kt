@@ -37,12 +37,13 @@ internal object SplitTransitionCurtainOverlay {
     private const val MAX_VISIBLE_DURATION_MS = 6_000L
     private const val FADE_OUT_DURATION_MS = 180L
 
-    private const val COLOR_BACKDROP = 0xFF000000.toInt()
-    private const val COLOR_CARD_BG = 0xFF0A101B.toInt()
+    private const val COLOR_BACKDROP = 0xE6060A11.toInt()
+    private const val COLOR_CARD_BG = 0xF20D1524.toInt()
     private const val COLOR_CARD_BORDER = 0xFF263850.toInt()
     private const val COLOR_ACCENT = 0xFF00D4FF.toInt()
     private const val COLOR_TITLE = 0xFFF1F5F9.toInt()
     private const val COLOR_SUBTITLE = 0xFF94A3B8.toInt()
+    private const val CURTAIN_DIM_AMOUNT = 0.45f
 
     private class ActiveCurtain(
         val windowManager: WindowManager,
@@ -73,7 +74,7 @@ internal object SplitTransitionCurtainOverlay {
                 existing.fadeAnimator?.cancel()
                 existing.fadeAnimator = null
                 existing.layoutParams.alpha = 1f
-                existing.layoutParams.dimAmount = 1f
+                existing.layoutParams.dimAmount = CURTAIN_DIM_AMOUNT
                 runCatching { existing.windowManager.updateViewLayout(existing.root, existing.layoutParams) }.let { }
                 existing.titleView.text = title
                 existing.subtitleView.text = subtitle
@@ -102,11 +103,11 @@ internal object SplitTransitionCurtainOverlay {
                     WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
                     WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
                     WindowManager.LayoutParams.FLAG_DIM_BEHIND,
-                PixelFormat.OPAQUE,
+                PixelFormat.TRANSLUCENT,
             ).apply {
                 gravity = Gravity.TOP or Gravity.START
                 alpha = 1f
-                dimAmount = 1f
+                dimAmount = CURTAIN_DIM_AMOUNT
                 layoutInDisplayCutoutMode =
                     WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
             }
@@ -150,7 +151,7 @@ internal object SplitTransitionCurtainOverlay {
                     if (view.isAttachedToWindow) {
                         val level = (anim.animatedValue as Float).coerceIn(0f, 1f)
                         active.layoutParams.alpha = level
-                        active.layoutParams.dimAmount = level
+                        active.layoutParams.dimAmount = level * CURTAIN_DIM_AMOUNT
                         runCatching {
                             active.windowManager.updateViewLayout(view, active.layoutParams)
                         }.let { }

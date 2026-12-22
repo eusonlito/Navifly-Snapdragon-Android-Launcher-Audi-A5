@@ -47,6 +47,51 @@ class FloatingCockpitOverlayTest {
     }
 
     @Test
+    fun enablesFloatingVehicleModalsInSplitCockpitWithoutShowingTelemetryDock() {
+        assertFalse(
+            shouldShowFloatingHud(
+                launcherVisible = true,
+                enabled = true,
+                canDrawOverlays = true,
+            ),
+        )
+        assertTrue(
+            shouldShowFloatingVehicleModals(
+                launcherVisible = true,
+                splitCockpitVisible = true,
+                hudEnabled = false,
+                canDrawOverlays = true,
+            ),
+        )
+        assertFalse(
+            shouldShowFloatingVehicleModals(
+                launcherVisible = true,
+                splitCockpitVisible = false,
+                hudEnabled = true,
+                canDrawOverlays = true,
+            ),
+        )
+        assertEquals(
+            0,
+            computeFloatingModalOffsetX(
+                splitCockpitVisible = false,
+                screenWidthPx = 2400,
+                modalWidthPx = 1238,
+                marginPx = 16,
+            ),
+        )
+        assertEquals(
+            240,
+            computeFloatingModalOffsetX(
+                splitCockpitVisible = true,
+                screenWidthPx = 2400,
+                modalWidthPx = 1238,
+                marginPx = 16,
+            ),
+        )
+    }
+
+    @Test
     fun parkingModalTakesPriorityOverClimateModal() {
         assertEquals(
             FloatingModalKind.PARKING,

@@ -742,25 +742,27 @@ fun DashboardScreen(
                         )
                     }
                 }
-                ClimateMapOverlayHost(
-                    climateState = climateState,
-                    contentPadding = contentPadding,
-                    modifier = Modifier.fillMaxSize(),
-                    onVisibilityChanged = { visible, sequence, powerOn, reason ->
-                        viewModel.recordClimateOverlayVisibility(
-                            surface = "dashboard_map",
-                            visible = visible,
-                            sequence = sequence,
-                            powerOn = powerOn,
-                            reason = reason,
-                        )
-                    },
-                )
-                ParkingRadarMapOverlayHost(
-                    parkingRadarState = parkingRadarState,
-                    contentPadding = contentPadding,
-                    modifier = Modifier.fillMaxSize(),
-                )
+                if (!inMultiWindowMode) {
+                    ClimateMapOverlayHost(
+                        climateState = climateState,
+                        contentPadding = contentPadding,
+                        modifier = Modifier.fillMaxSize(),
+                        onVisibilityChanged = { visible, sequence, powerOn, reason ->
+                            viewModel.recordClimateOverlayVisibility(
+                                surface = "dashboard_map",
+                                visible = visible,
+                                sequence = sequence,
+                                powerOn = powerOn,
+                                reason = reason,
+                            )
+                        },
+                    )
+                    ParkingRadarMapOverlayHost(
+                        parkingRadarState = parkingRadarState,
+                        contentPadding = contentPadding,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
             },
         )
     }

@@ -98,7 +98,7 @@ class SplitCockpitActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
-        TelemetryService.setLauncherVisible(activityId, true)
+        TelemetryService.setLauncherVisible(activityId, true, splitCockpit = true)
     }
 
     override fun onResume() {
@@ -107,7 +107,7 @@ class SplitCockpitActivity : ComponentActivity() {
     }
 
     override fun onStop() {
-        TelemetryService.setLauncherVisible(activityId, false)
+        TelemetryService.setLauncherVisible(activityId, false, splitCockpit = true)
         super.onStop()
     }
 

@@ -77,17 +77,22 @@ internal fun LauncherUpdateCard(
     val working = busy || checking || downloading
     val available = release?.isNewerThan(BuildConfig.VERSION_NAME) == true
     val status = when {
-        downloading -> stringResource(R.string.launcher_release_downloading)
-        checking -> null
+        downloading || checking -> null
         checkFailed -> stringResource(R.string.launcher_release_check_failed)
         downloadFailed -> stringResource(R.string.launcher_release_download_failed)
         installMessage != null -> installMessage
         else -> null
     }
-    val installLabel = if (checking) stringResource(R.string.launcher_release_checking) else release?.let { published ->
-        if (available) stringResource(R.string.launcher_release_install_version, published.version)
-        else stringResource(R.string.launcher_release_current)
-    } ?: stringResource(R.string.launcher_release_install)
+    val installLabel = when {
+        downloading -> stringResource(R.string.launcher_release_downloading)
+        checking -> stringResource(R.string.launcher_release_checking)
+        release != null -> if (available) {
+            stringResource(R.string.launcher_release_install_version, release!!.version)
+        } else {
+            stringResource(R.string.launcher_release_current)
+        }
+        else -> stringResource(R.string.launcher_release_install)
+    }
 
     SettingsCard(
         modifier = modifier,

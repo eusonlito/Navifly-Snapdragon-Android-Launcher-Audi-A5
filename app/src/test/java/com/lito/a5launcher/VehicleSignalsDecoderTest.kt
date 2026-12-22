@@ -212,6 +212,65 @@ class VehicleSignalsDecoderTest {
     }
 
     @Test
+    fun `preserves previously known temperature fan and airflow when MCU sends partial climate frames`() {
+        val known = VehicleClimateState(
+            available = true,
+            powerOn = true,
+            acOn = true,
+            leftTemp = ClimateTemperature.Celsius(21.5),
+            rightTemp = ClimateTemperature.Celsius(21.5),
+            leftAirflow = ClimateAirflow(front = true, down = true),
+            rightAirflow = ClimateAirflow(front = true),
+            leftFanSpeed = 4,
+            leftFanAuto = false,
+            rightFanSpeed = 4,
+            rightFanAuto = false,
+        )
+
+        // Partial MCU frame: only temperature changed, fan=0 and airflow=empty (uninitialized shadow bytes)
+        val partialTempOnly = VehicleClimateState(
+            available = true,
+            powerOn = true,
+            acOn = true,
+            leftTemp = ClimateTemperature.Celsius(22.0),
+            rightTemp = null,
+            leftAirflow = ClimateAirflow(),
+            rightAirflow = ClimateAirflow(),
+            leftFanSpeed = 0,
+            leftFanAuto = false,
+            rightFanSpeed = 0,
+            rightFanAuto = false,
+        )
+        val resolved = resolveFrontClimateUpdate(
+            current = known,
+            incoming = partialTempOnly,
+            hasHydratedFrontClimate = true,
+            elapsedSinceServiceStartMs = 20_000L,
+        )
+        assertEquals(ClimateTemperature.Celsius(22.0), resolved.leftTemp)
+        assertEquals(ClimateTemperature.Celsius(21.5), resolved.rightTemp)
+        assertEquals(4, resolved.leftFanSpeed)
+        assertEquals(ClimateAirflow(front = true, down = true), resolved.leftAirflow)
+        assertEquals(1L, resolved.interactionSequence)
+
+        // Partial MCU frame with temp missing (null) and fan changed: preserves temp and airflow
+        val partialFanOnly = partialTempOnly.copy(
+            leftTemp = null,
+            leftFanSpeed = 6,
+        )
+        val resolvedFan = resolveFrontClimateUpdate(
+            current = resolved,
+            incoming = partialFanOnly,
+            hasHydratedFrontClimate = true,
+            elapsedSinceServiceStartMs = 25_000L,
+        )
+        assertEquals(ClimateTemperature.Celsius(22.0), resolvedFan.leftTemp)
+        assertEquals(6, resolvedFan.leftFanSpeed)
+        assertEquals(ClimateAirflow(front = true, down = true), resolvedFan.leftAirflow)
+        assertEquals(2L, resolvedFan.interactionSequence)
+    }
+
+    @Test
     fun `decodes 00 A1 1E rear climate frame`() {
         val frame = byteArrayOf(
             0xF2.toByte(), 0x00, 0xA1.toByte(), 0x06, 0x1E,
