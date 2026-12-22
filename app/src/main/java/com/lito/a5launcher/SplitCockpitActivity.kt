@@ -37,7 +37,7 @@ class SplitCockpitActivity : ComponentActivity() {
             "com.lito.a5launcher.extra.AUTO_SPLIT_TARGET_LABEL"
         private const val EXTRA_ALLOW_FALLBACK_PRELAUNCH =
             "com.lito.a5launcher.extra.ALLOW_FALLBACK_PRELAUNCH"
-        private const val AUTOMATION_START_DELAY_MS = 320L
+        private const val AUTOMATION_START_DELAY_MS = 240L
 
         fun createIntent(
             context: Context,
@@ -47,6 +47,9 @@ class SplitCockpitActivity : ComponentActivity() {
             allowFallbackPrelaunch: Boolean = true,
         ): Intent = Intent(context, SplitCockpitActivity::class.java).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            if (!autoSplitTargetLabel.isNullOrBlank()) {
+                addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION)
+            }
             if (openRecents) {
                 putExtra(EXTRA_OPEN_RECENTS, true)
             }
@@ -67,6 +70,9 @@ class SplitCockpitActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (!intent?.getStringExtra(EXTRA_AUTO_SPLIT_TARGET_LABEL).isNullOrBlank()) {
+            overrideActivityTransition(OVERRIDE_TRANSITION_OPEN, 0, 0)
+        }
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         installMmiKeyObserver()
         AppLanguageManager.initialize(this)
@@ -142,7 +148,10 @@ class SplitCockpitActivity : ComponentActivity() {
         intent.removeExtra(EXTRA_AUTO_SPLIT_TARGET_LABEL)
         intent.removeExtra(EXTRA_ALLOW_FALLBACK_PRELAUNCH)
         intent.removeExtra(EXTRA_OPEN_RECENTS)
-        if (isInMultiWindowMode) return
+        if (isInMultiWindowMode) {
+            SplitTransitionCurtainOverlay.dismiss(fadeOut = true)
+            return
+        }
 
         cancelPendingAction()
         if (!targetLabel.isNullOrBlank()) {
@@ -158,13 +167,17 @@ class SplitCockpitActivity : ComponentActivity() {
                             allowFallbackPrelaunch = allowFallbackPrelaunch,
                         )
                     ) {
+                        SplitTransitionCurtainOverlay.dismiss(fadeOut = false)
                         viewModel.openRecentApps()
                     }
+                } else {
+                    SplitTransitionCurtainOverlay.dismiss(fadeOut = true)
                 }
             }
             pendingActionRunnable = task
             mainHandler.postDelayed(task, AUTOMATION_START_DELAY_MS)
         } else if (openRecents) {
+            SplitTransitionCurtainOverlay.dismiss(fadeOut = false)
             val task = Runnable {
                 pendingActionRunnable = null
                 if (!isFinishing && !isDestroyed && !isInMultiWindowMode) {

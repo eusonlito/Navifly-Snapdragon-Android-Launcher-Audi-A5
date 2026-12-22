@@ -101,6 +101,7 @@ class RecentAppsAccessibilityService : AccessibilityService() {
 
     override fun onDestroy() {
         cancelAutomation()
+        SplitTransitionCurtainOverlay.dismiss(fadeOut = false)
         if (activeService === this) activeService = null
         super.onDestroy()
     }
@@ -109,6 +110,7 @@ class RecentAppsAccessibilityService : AccessibilityService() {
 
     override fun onInterrupt() {
         cancelAutomation()
+        SplitTransitionCurtainOverlay.dismiss(fadeOut = false)
     }
 
     private fun cancelAutomation() {
@@ -136,6 +138,7 @@ class RecentAppsAccessibilityService : AccessibilityService() {
         cancelAutomation()
         if (!performGlobalAction(GLOBAL_ACTION_RECENTS)) {
             Log.w(TAG, "GLOBAL_ACTION_RECENTS failed during split automation.")
+            SplitTransitionCurtainOverlay.dismiss(fadeOut = true)
             return
         }
         // Wait for Quickstep's OverviewCommandHelper enter animation (~350-450ms)
@@ -167,6 +170,7 @@ class RecentAppsAccessibilityService : AccessibilityService() {
         scheduleAutomation(POLL_INTERVAL_MS) {
             if (SystemClock.elapsedRealtime() > deadlineElapsedMs) {
                 Log.w(TAG, "Timed out waiting to trigger split screen in Recents.")
+                SplitTransitionCurtainOverlay.dismiss(fadeOut = true)
                 return@scheduleAutomation
             }
             val roots = collectCandidateRoots()
@@ -283,6 +287,7 @@ class RecentAppsAccessibilityService : AccessibilityService() {
                 prelaunchTargetAndRetrySplit(targetPackage, targetLabel)
             } else {
                 Log.w(TAG, "Timed out waiting to select second app '$targetLabel' in Recents.")
+                SplitTransitionCurtainOverlay.dismiss(fadeOut = true)
             }
             return
         }
@@ -330,12 +335,9 @@ class RecentAppsAccessibilityService : AccessibilityService() {
         splitRatio: Float,
         deadlineElapsedMs: Long,
     ) {
-        if (!isSystemCustomSplitSnapActive()) {
-            Log.i(TAG, "Custom split snap overlay not active (50/50 mode); skipping divider drag to avoid dismissing left pane.")
-            return
-        }
         if (SystemClock.elapsedRealtime() > deadlineElapsedMs) {
             Log.w(TAG, "Timed out waiting for split-screen divider window.")
+            SplitTransitionCurtainOverlay.dismiss(fadeOut = true)
             return
         }
         val dividerBounds = findSplitDividerBounds()
@@ -345,10 +347,20 @@ class RecentAppsAccessibilityService : AccessibilityService() {
             }
             return
         }
+        if (!isSystemCustomSplitSnapActive()) {
+            Log.i(TAG, "Custom split snap overlay not active (50/50 mode); skipping divider drag to avoid dismissing left pane.")
+            scheduleAutomation(CURTAIN_POST_SETTLE_MS) {
+                SplitTransitionCurtainOverlay.dismiss(fadeOut = true)
+            }
+            return
+        }
         val displayBounds = getSystemService(WindowManager::class.java)
             ?.maximumWindowMetrics
             ?.bounds
-            ?: return
+            ?: run {
+                SplitTransitionCurtainOverlay.dismiss(fadeOut = true)
+                return
+            }
         val targetX = computeSplitDividerTargetX(displayBounds.width(), splitRatio)
         val centerX = dividerBounds.centerX()
         val centerY = dividerBounds.centerY().toFloat().coerceIn(
@@ -357,6 +369,9 @@ class RecentAppsAccessibilityService : AccessibilityService() {
         )
         if (!shouldDragSplitDivider(centerX, targetX)) {
             Log.i(TAG, "Split divider already near target x=$targetX (current=$centerX).")
+            scheduleAutomation(CURTAIN_POST_SETTLE_MS) {
+                SplitTransitionCurtainOverlay.dismiss(fadeOut = true)
+            }
             return
         }
         val path = Path().apply {
@@ -365,11 +380,25 @@ class RecentAppsAccessibilityService : AccessibilityService() {
         }
         val stroke = GestureDescription.StrokeDescription(path, 0L, DIVIDER_DRAG_DURATION_MS)
         val gesture = GestureDescription.Builder().addStroke(stroke).build()
-        val dispatched = dispatchGesture(gesture, null, null)
+        val callback = object : GestureResultCallback() {
+            override fun onCompleted(gestureDescription: GestureDescription?) {
+                scheduleAutomation(CURTAIN_POST_SETTLE_MS) {
+                    SplitTransitionCurtainOverlay.dismiss(fadeOut = true)
+                }
+            }
+
+            override fun onCancelled(gestureDescription: GestureDescription?) {
+                SplitTransitionCurtainOverlay.dismiss(fadeOut = true)
+            }
+        }
+        val dispatched = dispatchGesture(gesture, callback, null)
         Log.i(
             TAG,
             "Dispatched split divider drag from x=$centerX to x=${targetX.toInt()} (ok=$dispatched).",
         )
+        if (!dispatched) {
+            SplitTransitionCurtainOverlay.dismiss(fadeOut = true)
+        }
     }
 
     @SuppressLint("DiscouragedApi")
@@ -559,6 +588,7 @@ class RecentAppsAccessibilityService : AccessibilityService() {
         private const val STAGE_TIMEOUT_MS = 3_000L
         private const val DIVIDER_TIMEOUT_MS = 3_500L
         private const val DIVIDER_DRAG_DURATION_MS = 320L
+        private const val CURTAIN_POST_SETTLE_MS = 280L
         private const val MAX_TRAVERSAL_NODES = 250
 
         @Volatile

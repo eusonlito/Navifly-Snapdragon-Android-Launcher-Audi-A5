@@ -534,6 +534,8 @@
     <string name="launcher_apps_split_cancel">Cancel</string>
     <string name="split_screen_change_app">Switch app</string>
     <string name="split_screen_exit">Exit</string>
+    <string name="split_transition_title">Split Screen</string>
+    <string name="split_transition_preparing">Preparing %1$s…</string>
     <string name="logs_subpanel_adb">ADB</string>
     <string name="adb_console_runner_title">ADB Commands</string>
     <string name="adb_console_output_title">ADB Output</string>

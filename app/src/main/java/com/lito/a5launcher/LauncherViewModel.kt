@@ -293,9 +293,14 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     /**
      * Orchestrates split-screen with A5 Cockpit on the left and the chosen app on the right
-     * without requiring ADB: ensures `RecentAppsAccessibilityService` is bound, opens
-     * `SplitCockpitActivity`, pairs with the chosen app in Recents (skipping any prelaunch if
-     * already present), and slides the split divider to the compact left cockpit ratio.
+     * without requiring ADB:
+     * 1. Ensures `RecentAppsAccessibilityService` is bound.
+     * 2. Shows a non-interactive dark transition curtain so Recents, split prompts, and splash
+     *    screens are hidden while Android pairs the two tasks.
+     * 3. Launches the chosen app and immediately places `SplitCockpitActivity` on top so the
+     *    chosen app is guaranteed to be card #1 in Recents (single-pass pairing, never two).
+     * 4. Pairs them in Recents and slides the split divider to the compact left cockpit ratio
+     *    when custom snap overlays are active.
      */
     fun launchSplitScreenWithApp(packageName: String, label: String) {
         viewModelScope.launch(Dispatchers.Main) {
@@ -308,15 +313,39 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                         }
                     }
                 }
+                val hasAccessibility = RecentAppsAccessibilityService.isConnected()
+                if (hasAccessibility) {
+                    SplitTransitionCurtainOverlay.show(
+                        context = context,
+                        title = context.getString(R.string.split_transition_title),
+                        subtitle = context.getString(R.string.split_transition_preparing, label),
+                    )
+                    val targetLaunchIntent = context.packageManager
+                        .getLaunchIntentForPackage(packageName)
+                        ?.apply {
+                            addFlags(
+                                Intent.FLAG_ACTIVITY_NEW_TASK or
+                                    Intent.FLAG_ACTIVITY_NO_ANIMATION,
+                            )
+                        }
+                    if (targetLaunchIntent != null) {
+                        runCatching { context.startActivity(targetLaunchIntent) }
+                            .onFailure {
+                                Log.w(TAG, "Pre-position launch failed for $packageName: ${it.message}")
+                            }
+                        delay(360L)
+                    }
+                }
                 context.startActivity(
                     SplitCockpitActivity.createIntent(
                         context = context,
                         autoSplitTargetPackage = packageName,
                         autoSplitTargetLabel = label,
-                        allowFallbackPrelaunch = true,
+                        allowFallbackPrelaunch = !hasAccessibility,
                     ),
                 )
             } catch (e: Exception) {
+                SplitTransitionCurtainOverlay.dismiss(fadeOut = false)
                 Log.e(TAG, "Failed to orchestrate split screen with $packageName: ${e.message}")
             }
         }

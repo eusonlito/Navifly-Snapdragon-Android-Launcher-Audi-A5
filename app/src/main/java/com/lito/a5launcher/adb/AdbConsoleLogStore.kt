@@ -3,6 +3,10 @@ package com.lito.a5launcher.adb
 import android.content.Context
 import androidx.core.content.edit
 import java.io.File
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 import java.util.concurrent.Executors
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -38,8 +42,30 @@ internal data class AdbConsoleSnapshot(
     val lastScriptLabel: String = "",
 )
 
+private val ADB_LINE_TIMESTAMP_FORMATTER: DateTimeFormatter =
+    DateTimeFormatter.ofPattern("HH:mm:ss.SSS", Locale.US)
+private val LEADING_TIMESTAMP_REGEX = Regex("^\\[\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{3})?\\]\\s*")
+
+internal fun stripLeadingAdbTimestamp(line: String): String =
+    line.trim().replaceFirst(LEADING_TIMESTAMP_REGEX, "")
+
+internal fun formatTimestampedAdbLine(
+    line: String,
+    timestampMs: Long = System.currentTimeMillis(),
+    zoneId: ZoneId = ZoneId.systemDefault(),
+): String {
+    val clean = line.replace("\r", "")
+    if (clean.isBlank() || LEADING_TIMESTAMP_REGEX.containsMatchIn(clean.trimStart())) {
+        return clean
+    }
+    val stamp = Instant.ofEpochMilli(timestampMs)
+        .atZone(zoneId)
+        .format(ADB_LINE_TIMESTAMP_FORMATTER)
+    return "[$stamp] $clean"
+}
+
 internal fun classifyAdbOutputTone(line: String): AdbLineTone {
-    val trimmed = line.trim()
+    val trimmed = stripLeadingAdbTimestamp(line)
     return when {
         trimmed.startsWith("===") || trimmed.startsWith("$ ") -> AdbLineTone.HEADER
         trimmed.contains("uid=0(root)") || trimmed.startsWith("[OK]") -> AdbLineTone.SUCCESS
@@ -96,8 +122,16 @@ internal class AdbConsoleLogStore(
         snapshot = _snapshot.asStateFlow()
     }
 
-    fun appendLine(text: String, tone: AdbLineTone = classifyAdbOutputTone(text)) {
-        val clean = text.replace("\r", "")
+    fun appendLine(
+        text: String,
+        tone: AdbLineTone = classifyAdbOutputTone(text),
+        includeTimestamp: Boolean = true,
+    ) {
+        val clean = if (includeTimestamp) {
+            formatTimestampedAdbLine(text)
+        } else {
+            text.replace("\r", "")
+        }
         val entry = AdbConsoleLine(clean, tone)
         val trimmedToDisk: List<AdbConsoleLine>?
         val updatedSnapshot: AdbConsoleSnapshot

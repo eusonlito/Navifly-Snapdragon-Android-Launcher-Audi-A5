@@ -1,11 +1,30 @@
 package com.lito.a5launcher.adb
 
 import java.nio.file.Files
+import java.time.ZoneOffset
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AdbConsoleLogStoreTest {
+    @Test
+    fun `prefixes timestamp on every non-blank output line without duplicating existing prefixes`() {
+        val formatted = formatTimestampedAdbLine(
+            line = "uid=0(root)",
+            timestampMs = 3_661_234L, // 01:01:01.234 UTC
+            zoneId = ZoneOffset.UTC,
+        )
+        assertEquals("[01:01:01.234] uid=0(root)", formatted)
+        assertEquals(AdbLineTone.SUCCESS, classifyAdbOutputTone(formatted))
+        assertEquals(
+            "[01:01:01.234] already stamped",
+            formatTimestampedAdbLine("[01:01:01.234] already stamped", 9_999_999L, ZoneOffset.UTC),
+        )
+        assertEquals("", formatTimestampedAdbLine("", 3_661_234L, ZoneOffset.UTC))
+        assertEquals(AdbLineTone.HEADER, classifyAdbOutputTone("[12:34:56.789] === Header ==="))
+        assertEquals(AdbLineTone.ERROR, classifyAdbOutputTone("[12:34:56.789] ERROR: boom"))
+    }
+
     @Test
     fun `persists lines and metadata to disk across store reloads until clear is called`() {
         val tempDir = Files.createTempDirectory("adb-console-store-test").toFile()
@@ -40,7 +59,7 @@ class AdbConsoleLogStoreTest {
             )
             val snap = store2.snapshot.value
             assertEquals(3, snap.lines.size)
-            assertEquals("uid=0(root)", snap.lines[1].text)
+            assertTrue(snap.lines[1].text.endsWith("] uid=0(root)"))
             assertEquals(AdbLineTone.SUCCESS, snap.lines[1].tone)
             assertEquals(AdbConnectionStatus.CONNECTED, snap.status)
             assertEquals("split-20-80-diag-fix.sh", snap.lastScriptLabel)
