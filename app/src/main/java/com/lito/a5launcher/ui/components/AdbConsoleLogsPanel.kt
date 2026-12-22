@@ -32,17 +32,16 @@ import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -58,9 +57,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.edit
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.lito.a5launcher.AdbWifiState
 import com.lito.a5launcher.R
+import com.lito.a5launcher.adb.AdbConnectionStatus
+import com.lito.a5launcher.adb.AdbConsoleLogStore
 import com.lito.a5launcher.adb.AdbKeyStore
+import com.lito.a5launcher.adb.AdbLineTone
 import com.lito.a5launcher.adb.AdbLocalClient
 import com.lito.a5launcher.adb.AdbShellResult
 import com.lito.a5launcher.openWirelessDebuggingSettings
@@ -78,41 +81,6 @@ import kotlinx.coroutines.withContext
 private const val ADB_LOCAL_HOST = "127.0.0.1"
 private const val ADB_LOCAL_PORT_PREF_KEY = "adb_local_port"
 private const val MAX_SCRIPT_BYTES = 256 * 1024
-private const val MAX_CONSOLE_LINES = 4_000
-
-private enum class AdbLineTone {
-    HEADER,
-    STDOUT,
-    SUCCESS,
-    ERROR,
-}
-
-private data class AdbConsoleLine(
-    val text: String,
-    val tone: AdbLineTone = AdbLineTone.STDOUT,
-)
-
-private enum class AdbConnectionStatus {
-    IDLE,
-    BUSY,
-    CONNECTED,
-    ERROR,
-}
-
-private fun classifyAdbOutputTone(line: String): AdbLineTone {
-    val trimmed = line.trim()
-    return when {
-        trimmed.startsWith("===") || trimmed.startsWith("$ ") -> AdbLineTone.HEADER
-        trimmed.contains("uid=0(root)") || trimmed.startsWith("[OK]") -> AdbLineTone.SUCCESS
-        trimmed.startsWith("ERROR") ||
-            trimmed.startsWith("Exception") ||
-            trimmed.startsWith("java.lang.") ||
-            trimmed.startsWith("Error:") ||
-            trimmed.contains("Permission denied", ignoreCase = true) ||
-            trimmed.contains("Connection refused", ignoreCase = true) -> AdbLineTone.ERROR
-        else -> AdbLineTone.STDOUT
-    }
-}
 
 @Composable
 internal fun AdbConsoleLogsPanel(
@@ -129,6 +97,8 @@ internal fun AdbConsoleLogsPanel(
     val resources = LocalResources.current
     val scope = rememberCoroutineScope()
     val prefs = remember { context.getSharedPreferences("launcher_settings", Context.MODE_PRIVATE) }
+    val logStore = remember(context) { AdbConsoleLogStore.get(context) }
+    val consoleSnapshot by logStore.snapshot.collectAsStateWithLifecycle()
     val adbClient = remember(context) {
         AdbLocalClient(AdbKeyStore(File(context.applicationContext.filesDir, "adb")))
     }
@@ -149,12 +119,13 @@ internal fun AdbConsoleLogsPanel(
     }
     val portFieldState = rememberTextFieldState(initialText = initialPort)
     val portText = portFieldState.text.toString()
-    var status by remember { mutableStateOf(AdbConnectionStatus.IDLE) }
-    var statusDetail by remember { mutableStateOf("") }
-    var lastScriptLabel by remember { mutableStateOf("") }
     var notice by remember { mutableStateOf<FloatingNotification?>(null) }
-    val consoleLines = remember { mutableStateListOf<AdbConsoleLine>() }
     val listState = rememberLazyListState()
+
+    val consoleLines = consoleSnapshot.lines
+    val status = consoleSnapshot.status
+    val statusDetail = consoleSnapshot.statusDetail
+    val lastScriptLabel = consoleSnapshot.lastScriptLabel
 
     LaunchedEffect(detectedWifiPort) {
         if (detectedWifiPort != null && status != AdbConnectionStatus.BUSY) {
@@ -185,13 +156,6 @@ internal fun AdbConsoleLogsPanel(
         if (consoleLines.isNotEmpty()) {
             listState.animateScrollToItem(consoleLines.lastIndex)
         }
-    }
-
-    fun appendLine(text: String, tone: AdbLineTone = classifyAdbOutputTone(text)) {
-        if (consoleLines.size >= MAX_CONSOLE_LINES) {
-            consoleLines.removeAt(0)
-        }
-        consoleLines.add(AdbConsoleLine(text, tone))
     }
 
     fun updatePort(newPort: String) {
@@ -239,13 +203,15 @@ internal fun AdbConsoleLogsPanel(
             )
             return@rememberLauncherForActivityResult
         }
-        scope.launch {
-            status = AdbConnectionStatus.BUSY
+        logStore.launchTask {
             val fileName = queryDisplayName(uri)
-            lastScriptLabel = fileName
-            statusDetail = resources.getString(R.string.adb_console_running_file, fileName)
+            logStore.updateStatus(
+                status = AdbConnectionStatus.BUSY,
+                detail = resources.getString(R.string.adb_console_running_file, fileName),
+                lastScriptLabel = fileName,
+            )
             val stamp = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date())
-            appendLine("=== [$stamp] $fileName (port $port) ===", AdbLineTone.HEADER)
+            logStore.appendLine("=== [$stamp] $fileName (port $port) ===", AdbLineTone.HEADER)
             val startedMs = System.currentTimeMillis()
             val runResult = runCatching {
                 val scriptText = withContext(Dispatchers.IO) {
@@ -263,9 +229,7 @@ internal fun AdbConsoleLogsPanel(
                             host = host,
                             port = port,
                             scriptContent = scriptText,
-                            onOutputLine = { line ->
-                                scope.launch { appendLine(line) }
-                            },
+                            onOutputLine = { line -> logStore.appendLine(line) },
                         )
                     }
                 }
@@ -274,25 +238,35 @@ internal fun AdbConsoleLogsPanel(
             runResult.onSuccess { (host, result) ->
                 val rc = result.exitCode ?: 0
                 val summary = "=== Fin · $host:$port · exit=$rc · ${elapsedMs} ms ==="
-                appendLine(summary, if (rc == 0) AdbLineTone.SUCCESS else AdbLineTone.ERROR)
-                status = if (rc == 0) AdbConnectionStatus.CONNECTED else AdbConnectionStatus.ERROR
-                statusDetail = resources.getString(R.string.adb_console_finished_code, rc)
-                notice = FloatingNotification(
-                    resources.getString(
-                        if (rc == 0) R.string.adb_console_run_ok else R.string.adb_console_run_nonzero,
-                        rc,
-                    ),
-                    if (rc == 0) FloatingNotificationTone.SUCCESS else FloatingNotificationTone.ERROR,
+                logStore.appendLine(summary, if (rc == 0) AdbLineTone.SUCCESS else AdbLineTone.ERROR)
+                logStore.updateStatus(
+                    status = if (rc == 0) AdbConnectionStatus.CONNECTED else AdbConnectionStatus.ERROR,
+                    detail = resources.getString(R.string.adb_console_finished_code, rc),
+                    lastScriptLabel = fileName,
                 )
+                withContext(Dispatchers.Main) {
+                    notice = FloatingNotification(
+                        resources.getString(
+                            if (rc == 0) R.string.adb_console_run_ok else R.string.adb_console_run_nonzero,
+                            rc,
+                        ),
+                        if (rc == 0) FloatingNotificationTone.SUCCESS else FloatingNotificationTone.ERROR,
+                    )
+                }
             }.onFailure { error ->
                 val msg = error.message?.takeIf { it.isNotBlank() } ?: error::class.java.simpleName
-                appendLine("ERROR: $msg", AdbLineTone.ERROR)
-                status = AdbConnectionStatus.ERROR
-                statusDetail = msg
-                notice = FloatingNotification(
-                    resources.getString(R.string.adb_console_connect_failed),
-                    FloatingNotificationTone.ERROR,
+                logStore.appendLine("ERROR: $msg", AdbLineTone.ERROR)
+                logStore.updateStatus(
+                    status = AdbConnectionStatus.ERROR,
+                    detail = msg,
+                    lastScriptLabel = fileName,
                 )
+                withContext(Dispatchers.Main) {
+                    notice = FloatingNotification(
+                        resources.getString(R.string.adb_console_connect_failed),
+                        FloatingNotificationTone.ERROR,
+                    )
+                }
             }
         }
     }
@@ -302,7 +276,7 @@ internal fun AdbConsoleLogsPanel(
     ) { destination ->
         if (destination == null) return@rememberLauncherForActivityResult
         scope.launch {
-            val content = consoleLines.joinToString("\n") { it.text } + "\n"
+            val content = logStore.exportText()
             val saved = withContext(Dispatchers.IO) {
                 runCatching {
                     context.contentResolver.openOutputStream(destination)?.use { out ->
@@ -330,9 +304,11 @@ internal fun AdbConsoleLogsPanel(
             )
             return
         }
-        scope.launch {
-            status = AdbConnectionStatus.BUSY
-            statusDetail = resources.getString(R.string.adb_console_connecting, port)
+        logStore.launchTask {
+            logStore.updateStatus(
+                status = AdbConnectionStatus.BUSY,
+                detail = resources.getString(R.string.adb_console_connecting, port),
+            )
             val result = runCatching {
                 withContext(Dispatchers.IO) {
                     runWithHostFallback(port) { host ->
@@ -343,25 +319,33 @@ internal fun AdbConsoleLogsPanel(
             result.onSuccess { (host, shell) ->
                 val idLine = shell.output.lineSequence().firstOrNull { it.isNotBlank() }.orEmpty()
                 val mode = if (shell.usedTls) "TLS" else "TCP"
-                appendLine("=== Conexión $mode OK ($host:$port) ===", AdbLineTone.HEADER)
+                logStore.appendLine("=== Conexión $mode OK ($host:$port) ===", AdbLineTone.HEADER)
                 if (idLine.isNotBlank()) {
-                    appendLine(idLine, AdbLineTone.SUCCESS)
+                    logStore.appendLine(idLine, AdbLineTone.SUCCESS)
                 }
-                status = AdbConnectionStatus.CONNECTED
-                statusDetail = idLine.ifBlank { "$host:$port ($mode)" }
-                notice = FloatingNotification(
-                    resources.getString(R.string.adb_console_connected_toast, "$host:$port"),
-                    FloatingNotificationTone.SUCCESS,
+                logStore.updateStatus(
+                    status = AdbConnectionStatus.CONNECTED,
+                    detail = idLine.ifBlank { "$host:$port ($mode)" },
                 )
+                withContext(Dispatchers.Main) {
+                    notice = FloatingNotification(
+                        resources.getString(R.string.adb_console_connected_toast, "$host:$port"),
+                        FloatingNotificationTone.SUCCESS,
+                    )
+                }
             }.onFailure { error ->
                 val msg = error.message?.takeIf { it.isNotBlank() } ?: error::class.java.simpleName
-                appendLine("ERROR ($ADB_LOCAL_HOST:$port): $msg", AdbLineTone.ERROR)
-                status = AdbConnectionStatus.ERROR
-                statusDetail = msg
-                notice = FloatingNotification(
-                    resources.getString(R.string.adb_console_connect_failed),
-                    FloatingNotificationTone.ERROR,
+                logStore.appendLine("ERROR ($ADB_LOCAL_HOST:$port): $msg", AdbLineTone.ERROR)
+                logStore.updateStatus(
+                    status = AdbConnectionStatus.ERROR,
+                    detail = msg,
                 )
+                withContext(Dispatchers.Main) {
+                    notice = FloatingNotification(
+                        resources.getString(R.string.adb_console_connect_failed),
+                        FloatingNotificationTone.ERROR,
+                    )
+                }
             }
         }
     }
@@ -515,14 +499,7 @@ internal fun AdbConsoleLogsPanel(
                             destructive = true,
                             icon = SettingsIcons.Trash,
                             modifier = Modifier.weight(0.38f),
-                            onClick = {
-                                consoleLines.clear()
-                                lastScriptLabel = ""
-                                statusDetail = ""
-                                if (status != AdbConnectionStatus.BUSY) {
-                                    status = AdbConnectionStatus.IDLE
-                                }
-                            },
+                            onClick = { logStore.clear() },
                         )
                     }
                 }

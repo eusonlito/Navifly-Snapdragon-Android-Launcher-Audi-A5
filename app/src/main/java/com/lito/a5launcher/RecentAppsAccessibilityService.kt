@@ -3,6 +3,7 @@ package com.lito.a5launcher
 import android.Manifest
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
+import android.annotation.SuppressLint
 import android.content.ComponentName
 import android.content.Context
 import android.content.pm.PackageManager
@@ -83,6 +84,11 @@ internal fun shouldDragSplitDivider(
     tolerancePx: Int = 72,
 ): Boolean = abs(dividerCenterX - targetX) > tolerancePx
 
+internal fun canDragSplitDividerToCompactRatio(
+    snapMode: Int?,
+    freeSnapEnabled: Boolean?,
+): Boolean = snapMode == 0 || freeSnapEnabled == true
+
 internal const val DEFAULT_SPLIT_LEFT_RATIO = 0.205f
 
 class RecentAppsAccessibilityService : AccessibilityService() {
@@ -132,16 +138,21 @@ class RecentAppsAccessibilityService : AccessibilityService() {
             Log.w(TAG, "GLOBAL_ACTION_RECENTS failed during split automation.")
             return
         }
-        val stageDeadline = SystemClock.elapsedRealtime() + STAGE_TIMEOUT_MS
-        pollTriggerSplitOnCockpit(
-            cockpitLabel = cockpitLabel,
-            targetPackage = targetPackage,
-            targetLabel = targetLabel,
-            splitRatio = splitRatio,
-            allowFallbackPrelaunch = allowFallbackPrelaunch,
-            deadlineElapsedMs = stageDeadline,
-            menuOpened = false,
-        )
+        // Wait for Quickstep's OverviewCommandHelper enter animation (~350-450ms)
+        // to complete and clear mPendingCommands before clicking Split on TaskView;
+        // interrupting it early leaves mPendingCommands stuck and breaks Recents.
+        scheduleAutomation(RECENTS_SETTLE_DELAY_MS) {
+            val stageDeadline = SystemClock.elapsedRealtime() + STAGE_TIMEOUT_MS
+            pollTriggerSplitOnCockpit(
+                cockpitLabel = cockpitLabel,
+                targetPackage = targetPackage,
+                targetLabel = targetLabel,
+                splitRatio = splitRatio,
+                allowFallbackPrelaunch = allowFallbackPrelaunch,
+                deadlineElapsedMs = stageDeadline,
+                menuOpened = false,
+            )
+        }
     }
 
     private fun pollTriggerSplitOnCockpit(
@@ -319,6 +330,10 @@ class RecentAppsAccessibilityService : AccessibilityService() {
         splitRatio: Float,
         deadlineElapsedMs: Long,
     ) {
+        if (!isSystemCustomSplitSnapActive()) {
+            Log.i(TAG, "Custom split snap overlay not active (50/50 mode); skipping divider drag to avoid dismissing left pane.")
+            return
+        }
         if (SystemClock.elapsedRealtime() > deadlineElapsedMs) {
             Log.w(TAG, "Timed out waiting for split-screen divider window.")
             return
@@ -355,6 +370,17 @@ class RecentAppsAccessibilityService : AccessibilityService() {
             TAG,
             "Dispatched split divider drag from x=$centerX to x=${targetX.toInt()} (ok=$dispatched).",
         )
+    }
+
+    @SuppressLint("DiscouragedApi")
+    private fun isSystemCustomSplitSnapActive(): Boolean {
+        val liveRes = resources
+        val snapId = liveRes.getIdentifier("config_dockedStackDividerSnapMode", "integer", "android")
+        val freeId = liveRes.getIdentifier("config_dockedStackDividerFreeSnapMode", "bool", "android")
+        val snapMode = if (snapId != 0) runCatching { liveRes.getInteger(snapId) }.getOrNull() else null
+        val freeSnap = if (freeId != 0) runCatching { liveRes.getBoolean(freeId) }.getOrNull() else null
+        Log.i(TAG, "Live split snap config: snapMode=$snapMode, freeSnap=$freeSnap")
+        return canDragSplitDividerToCompactRatio(snapMode, freeSnap)
     }
 
     private fun collectCandidateRoots(): List<AccessibilityNodeInfo> {
@@ -525,10 +551,11 @@ class RecentAppsAccessibilityService : AccessibilityService() {
     companion object {
         private const val TAG = "RecentAppsA11y"
         private const val POLL_INTERVAL_MS = 150L
-        private const val SPLIT_SELECT_SETTLE_MS = 350L
+        private const val RECENTS_SETTLE_DELAY_MS = 650L
+        private const val SPLIT_SELECT_SETTLE_MS = 500L
         private const val MISSING_TARGET_CHECK_MS = 750L
         private const val PRELAUNCH_SETTLE_MS = 550L
-        private const val DIVIDER_INITIAL_WAIT_MS = 450L
+        private const val DIVIDER_INITIAL_WAIT_MS = 550L
         private const val STAGE_TIMEOUT_MS = 3_000L
         private const val DIVIDER_TIMEOUT_MS = 3_500L
         private const val DIVIDER_DRAG_DURATION_MS = 320L

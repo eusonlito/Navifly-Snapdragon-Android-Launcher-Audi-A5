@@ -68,4 +68,14 @@ class RecentAppsAccessibilityServiceTest {
         assertEquals(2400f * 0.18f, computeSplitDividerTargetX(2400, 0.05f), 0.5f)
         assertEquals(2400f * 0.50f, computeSplitDividerTargetX(2400, 0.90f), 0.5f)
     }
+
+    @Test
+    fun `canDragSplitDividerToCompactRatio only allows drag when custom snap overlay is active`() {
+        assertTrue(canDragSplitDividerToCompactRatio(snapMode = 0, freeSnapEnabled = false))
+        assertTrue(canDragSplitDividerToCompactRatio(snapMode = 0, freeSnapEnabled = true))
+        assertTrue(canDragSplitDividerToCompactRatio(snapMode = 2, freeSnapEnabled = true))
+        assertFalse(canDragSplitDividerToCompactRatio(snapMode = 2, freeSnapEnabled = false))
+        assertFalse(canDragSplitDividerToCompactRatio(snapMode = 1, freeSnapEnabled = false))
+        assertFalse(canDragSplitDividerToCompactRatio(snapMode = null, freeSnapEnabled = null))
+    }
 }
