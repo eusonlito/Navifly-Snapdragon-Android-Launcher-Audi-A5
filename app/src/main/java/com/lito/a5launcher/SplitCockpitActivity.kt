@@ -16,9 +16,11 @@ import androidx.activity.viewModels
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.Modifier
 import androidx.core.view.WindowCompat
+import androidx.lifecycle.lifecycleScope
 import com.lito.a5launcher.ui.components.DashboardScreen
 import com.lito.a5launcher.ui.theme.A5LauncherTheme
 import java.util.UUID
+import kotlinx.coroutines.launch
 
 /**
  * Dedicated non-HOME Activity (`ACTIVITY_TYPE_STANDARD`) with its own task affinity so
@@ -37,6 +39,8 @@ class SplitCockpitActivity : ComponentActivity() {
             "com.lito.a5launcher.extra.AUTO_SPLIT_TARGET_LABEL"
         private const val EXTRA_ALLOW_FALLBACK_PRELAUNCH =
             "com.lito.a5launcher.extra.ALLOW_FALLBACK_PRELAUNCH"
+        private const val EXTRA_NO_ANIMATION =
+            "com.lito.a5launcher.extra.NO_ANIMATION"
         private const val AUTOMATION_START_DELAY_MS = 240L
 
         fun createIntent(
@@ -45,10 +49,13 @@ class SplitCockpitActivity : ComponentActivity() {
             autoSplitTargetPackage: String? = null,
             autoSplitTargetLabel: String? = null,
             allowFallbackPrelaunch: Boolean = true,
+            noAnimation: Boolean = false,
         ): Intent = Intent(context, SplitCockpitActivity::class.java).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            if (!autoSplitTargetLabel.isNullOrBlank()) {
+            val suppressAnim = noAnimation || !autoSplitTargetLabel.isNullOrBlank()
+            if (suppressAnim) {
                 addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION)
+                putExtra(EXTRA_NO_ANIMATION, true)
             }
             if (openRecents) {
                 putExtra(EXTRA_OPEN_RECENTS, true)
@@ -70,7 +77,10 @@ class SplitCockpitActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        if (!intent?.getStringExtra(EXTRA_AUTO_SPLIT_TARGET_LABEL).isNullOrBlank()) {
+        if (
+            intent?.getBooleanExtra(EXTRA_NO_ANIMATION, false) == true ||
+            !intent?.getStringExtra(EXTRA_AUTO_SPLIT_TARGET_LABEL).isNullOrBlank()
+        ) {
             overrideActivityTransition(OVERRIDE_TRANSITION_OPEN, 0, 0)
         }
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -125,16 +135,20 @@ class SplitCockpitActivity : ComponentActivity() {
 
     private fun exitSplitScreen() {
         cancelPendingAction()
-        finishAndRemoveTask()
-        val homeIntent = Intent(this, MainActivity::class.java).apply {
-            action = Intent.ACTION_MAIN
-            addCategory(Intent.CATEGORY_HOME)
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-        }
-        try {
-            startActivity(homeIntent)
-        } catch (_: Exception) {
-            RecentAppsAccessibilityService.goHome()
+        val appContext = applicationContext
+        lifecycleScope.launch {
+            runCatching { RootSplitScreenController.exitNativeSplitScreen(appContext) }.let { }
+            finishAndRemoveTask()
+            val homeIntent = Intent(appContext, MainActivity::class.java).apply {
+                action = Intent.ACTION_MAIN
+                addCategory(Intent.CATEGORY_HOME)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            }
+            try {
+                appContext.startActivity(homeIntent)
+            } catch (_: Exception) {
+                RecentAppsAccessibilityService.goHome()
+            }
         }
     }
 

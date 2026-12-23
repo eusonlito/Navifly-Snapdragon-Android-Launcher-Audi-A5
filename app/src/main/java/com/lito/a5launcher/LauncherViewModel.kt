@@ -292,19 +292,40 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     }
 
     /**
-     * Orchestrates split-screen with A5 Cockpit on the left and the chosen app on the right
-     * without requiring ADB:
-     * 1. Ensures `RecentAppsAccessibilityService` is bound.
-     * 2. Shows a non-interactive dark transition curtain so Recents, split prompts, and splash
-     *    screens are hidden while Android pairs the two tasks.
-     * 3. Launches the chosen app and immediately places `SplitCockpitActivity` on top so the
-     *    chosen app is guaranteed to be card #1 in Recents (single-pass pairing, never two).
-     * 4. Pairs them in Recents and slides the split divider to the compact left cockpit ratio
-     *    when custom snap overlays are active.
+     * Orchestrates split-screen with A5 Cockpit on the left and the chosen app on the right:
+     *
+     * 1. **Native root path (preferred when Magisk `su` is granted on Choiceway head units):**
+     *    brings `SplitCockpitActivity` to front without animation and sends the OEM
+     *    `com.szchoiceway.systemui.Splitscreen.startTask` broadcast with the exact left ratio,
+     *    entering 20/80 directly without Recents, Accessibility gestures, or transition curtains.
+     * 2. **Accessibility fallback (non-rooted devices / emulator):**
+     *    shows a smoked transition curtain, pairs the two tasks in a single Recents pass,
+     *    and drags the split divider to 20/80 when custom snap overlays are active.
      */
     fun launchSplitScreenWithApp(packageName: String, label: String) {
         viewModelScope.launch(Dispatchers.Main.immediate) {
             try {
+                if (
+                    RootSplitScreenController.isOemSplitSupported(context) &&
+                    RootSplitScreenController.hasRootAccess()
+                ) {
+                    context.startActivity(
+                        SplitCockpitActivity.createIntent(
+                            context = context,
+                            openRecents = false,
+                            noAnimation = true,
+                        ),
+                    )
+                    delay(120L)
+                    val launchedNatively = RootSplitScreenController.launchNativeSplitScreen(
+                        context = context,
+                        sidePackageName = packageName,
+                    )
+                    if (launchedNatively) {
+                        return@launch
+                    }
+                }
+
                 if (!RecentAppsAccessibilityService.isConnected()) {
                     if (RecentAppsAccessibilityService.tryEnsureEnabledWithSecureSettings(context)) {
                         repeat(6) {
