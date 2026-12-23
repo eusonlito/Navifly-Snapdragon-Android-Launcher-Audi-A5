@@ -34,16 +34,16 @@ import java.lang.ref.WeakReference
  */
 internal object SplitTransitionCurtainOverlay {
     private const val TAG = "SplitCurtain"
-    private const val MAX_VISIBLE_DURATION_MS = 6_000L
-    private const val FADE_OUT_DURATION_MS = 180L
+    private const val MAX_VISIBLE_DURATION_MS = 7_500L
+    private const val FADE_OUT_DURATION_MS = 200L
 
-    private const val COLOR_BACKDROP = 0xE6060A11.toInt()
-    private const val COLOR_CARD_BG = 0xF20D1524.toInt()
+    private const val COLOR_BACKDROP = 0xF505080F.toInt()
+    private const val COLOR_CARD_BG = 0xF70D1524.toInt()
     private const val COLOR_CARD_BORDER = 0xFF263850.toInt()
     private const val COLOR_ACCENT = 0xFF00D4FF.toInt()
     private const val COLOR_TITLE = 0xFFF1F5F9.toInt()
     private const val COLOR_SUBTITLE = 0xFF94A3B8.toInt()
-    private const val CURTAIN_DIM_AMOUNT = 0.45f
+    private const val CURTAIN_DIM_AMOUNT = 0.72f
 
     private class ActiveCurtain(
         val windowManager: WindowManager,

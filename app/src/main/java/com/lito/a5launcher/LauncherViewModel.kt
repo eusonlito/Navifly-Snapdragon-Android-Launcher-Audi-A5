@@ -325,6 +325,29 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                         title = context.getString(R.string.split_transition_title),
                         subtitle = context.getString(R.string.split_transition_preparing, label),
                     )
+                }
+
+                if (hasRoot) {
+                    val launchedNatively = RootSplitScreenController.launchNativeSplitScreen(
+                        context = context,
+                        sidePackageName = packageName,
+                        splitRatio = DEFAULT_SPLIT_LEFT_RATIO,
+                        performRootSwipeFallback = !hasAccessibility,
+                    )
+                    if (launchedNatively) {
+                        if (hasAccessibility) {
+                            RecentAppsAccessibilityService.snapSplitDividerToRatio(
+                                DEFAULT_SPLIT_LEFT_RATIO,
+                            )
+                        } else {
+                            delay(650L)
+                            SplitTransitionCurtainOverlay.dismiss(fadeOut = true)
+                        }
+                        return@launch
+                    }
+                }
+
+                if (hasAccessibility) {
                     val targetLaunchIntent = context.packageManager
                         .getLaunchIntentForPackage(packageName)
                         ?.apply {
@@ -338,34 +361,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                             .onFailure {
                                 Log.w(TAG, "Pre-position launch failed for $packageName: ${it.message}")
                             }
-                        delay(if (hasRoot) 260L else 360L)
-                    }
-                }
-
-                if (hasRoot) {
-                    context.startActivity(
-                        SplitCockpitActivity.createIntent(
-                            context = context,
-                            openRecents = false,
-                            noAnimation = true,
-                        ),
-                    )
-                    val launchedNatively = RootSplitScreenController.launchNativeSplitScreen(
-                        context = context,
-                        sidePackageName = packageName,
-                        splitRatio = DEFAULT_SPLIT_LEFT_RATIO,
-                        performRootSwipeFallback = !hasAccessibility,
-                    )
-                    if (launchedNatively) {
-                        if (hasAccessibility) {
-                            RecentAppsAccessibilityService.snapSplitDividerToRatio(
-                                DEFAULT_SPLIT_LEFT_RATIO,
-                            )
-                        } else {
-                            delay(350L)
-                            SplitTransitionCurtainOverlay.dismiss(fadeOut = true)
-                        }
-                        return@launch
+                        delay(360L)
                     }
                 }
 

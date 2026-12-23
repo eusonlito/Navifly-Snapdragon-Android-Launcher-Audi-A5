@@ -350,7 +350,7 @@ class RecentAppsAccessibilityService : AccessibilityService() {
         }
         val dividerBounds = findSplitDividerBounds()
         if (dividerBounds == null || dividerBounds.isEmpty) {
-            scheduleAutomation(POLL_INTERVAL_MS) {
+            scheduleAutomation(DIVIDER_POLL_INTERVAL_MS) {
                 pollDragDividerToRatio(splitRatio, deadlineElapsedMs)
             }
             return
@@ -630,6 +630,7 @@ class RecentAppsAccessibilityService : AccessibilityService() {
     companion object {
         private const val TAG = "RecentAppsA11y"
         private const val POLL_INTERVAL_MS = 150L
+        private const val DIVIDER_POLL_INTERVAL_MS = 80L
         private const val RECENTS_SETTLE_DELAY_MS = 650L
         private const val SPLIT_SELECT_SETTLE_MS = 500L
         private const val MISSING_TARGET_CHECK_MS = 750L
@@ -638,7 +639,7 @@ class RecentAppsAccessibilityService : AccessibilityService() {
         private const val STAGE_TIMEOUT_MS = 3_000L
         private const val DIVIDER_TIMEOUT_MS = 3_500L
         private const val DIVIDER_DRAG_DURATION_MS = 380L
-        private const val CURTAIN_POST_SETTLE_MS = 450L
+        private const val CURTAIN_POST_SETTLE_MS = 650L
         private const val MAX_TRAVERSAL_NODES = 250
 
         @Volatile
