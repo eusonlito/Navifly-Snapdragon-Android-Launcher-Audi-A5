@@ -126,6 +126,7 @@ class MainActivity : ComponentActivity() {
         // They must never be initialized by the Direct Boot placeholder.
         installCrashDiagnostics()
         AppLanguageManager.initialize(this)
+        RootSystemTweaksManager.scheduleBootTweaksIfNeeded(applicationContext)
         dashboardShown = true
         setContent {
             A5LauncherTheme {

@@ -191,7 +191,7 @@ internal object RootSplitScreenController {
         return ok
     }
 
-    private fun runSuCommand(command: String, timeoutSeconds: Long): Pair<Int, String>? {
+    internal fun runSuCommand(command: String, timeoutSeconds: Long): Pair<Int, String>? {
         var process: Process? = null
         return try {
             process = ProcessBuilder("su", "-c", command)
