@@ -294,38 +294,20 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     /**
      * Orchestrates split-screen with A5 Cockpit on the left and the chosen app on the right:
      *
-     * 1. **Native root path (preferred when Magisk `su` is granted on Choiceway head units):**
-     *    brings `SplitCockpitActivity` to front without animation and sends the OEM
-     *    `com.szchoiceway.systemui.Splitscreen.startTask` broadcast with the exact left ratio,
-     *    entering 20/80 directly without Recents, Accessibility gestures, or transition curtains.
+     * 1. **Native Android 14 WMShell path (preferred when Magisk `su` is granted):**
+     *    shows a smoked transition curtain, launches the target app and `SplitCockpitActivity`
+     *    without animation, pairs them cleanly through `WMShell splitscreen moveToSideStage`
+     *    (pure Shell Transitions, avoiding Choiceway's legacy `Splitscreen.startTask` which forces
+     *    50/50 and leaves `StageCoordinator` dirty), and snaps the divider directly to the compact
+     *    left target via `DividerView`'s native AccessibilityAction (or a guarded `su` swipe when
+     *    Accessibility is not bound).
      * 2. **Accessibility fallback (non-rooted devices / emulator):**
-     *    shows a smoked transition curtain, pairs the two tasks in a single Recents pass,
-     *    and drags the split divider to 20/80 when custom snap overlays are active.
+     *    shows the smoked transition curtain, pairs the two tasks in a single Recents pass, and
+     *    snaps the divider to the compact left target when custom snap overlays are active.
      */
     fun launchSplitScreenWithApp(packageName: String, label: String) {
         viewModelScope.launch(Dispatchers.Main.immediate) {
             try {
-                if (
-                    RootSplitScreenController.isOemSplitSupported(context) &&
-                    RootSplitScreenController.hasRootAccess()
-                ) {
-                    context.startActivity(
-                        SplitCockpitActivity.createIntent(
-                            context = context,
-                            openRecents = false,
-                            noAnimation = true,
-                        ),
-                    )
-                    delay(120L)
-                    val launchedNatively = RootSplitScreenController.launchNativeSplitScreen(
-                        context = context,
-                        sidePackageName = packageName,
-                    )
-                    if (launchedNatively) {
-                        return@launch
-                    }
-                }
-
                 if (!RecentAppsAccessibilityService.isConnected()) {
                     if (RecentAppsAccessibilityService.tryEnsureEnabledWithSecureSettings(context)) {
                         repeat(6) {
@@ -335,7 +317,9 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                     }
                 }
                 val hasAccessibility = RecentAppsAccessibilityService.isConnected()
-                if (hasAccessibility) {
+                val hasRoot = RootSplitScreenController.hasRootAccess()
+
+                if (hasRoot || hasAccessibility) {
                     SplitTransitionCurtainOverlay.show(
                         context = context,
                         title = context.getString(R.string.split_transition_title),
@@ -354,9 +338,37 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                             .onFailure {
                                 Log.w(TAG, "Pre-position launch failed for $packageName: ${it.message}")
                             }
-                        delay(360L)
+                        delay(if (hasRoot) 260L else 360L)
                     }
                 }
+
+                if (hasRoot) {
+                    context.startActivity(
+                        SplitCockpitActivity.createIntent(
+                            context = context,
+                            openRecents = false,
+                            noAnimation = true,
+                        ),
+                    )
+                    val launchedNatively = RootSplitScreenController.launchNativeSplitScreen(
+                        context = context,
+                        sidePackageName = packageName,
+                        splitRatio = DEFAULT_SPLIT_LEFT_RATIO,
+                        performRootSwipeFallback = !hasAccessibility,
+                    )
+                    if (launchedNatively) {
+                        if (hasAccessibility) {
+                            RecentAppsAccessibilityService.snapSplitDividerToRatio(
+                                DEFAULT_SPLIT_LEFT_RATIO,
+                            )
+                        } else {
+                            delay(350L)
+                            SplitTransitionCurtainOverlay.dismiss(fadeOut = true)
+                        }
+                        return@launch
+                    }
+                }
+
                 context.startActivity(
                     SplitCockpitActivity.createIntent(
                         context = context,

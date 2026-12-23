@@ -163,7 +163,9 @@ class SplitCockpitActivity : ComponentActivity() {
         intent.removeExtra(EXTRA_ALLOW_FALLBACK_PRELAUNCH)
         intent.removeExtra(EXTRA_OPEN_RECENTS)
         if (isInMultiWindowMode) {
-            SplitTransitionCurtainOverlay.dismiss(fadeOut = true)
+            if (!targetLabel.isNullOrBlank() || openRecents) {
+                SplitTransitionCurtainOverlay.dismiss(fadeOut = true)
+            }
             return
         }
 

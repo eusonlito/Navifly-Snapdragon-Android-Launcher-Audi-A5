@@ -75,6 +75,7 @@
              and Android's split-screen picker alongside Waze or other apps. -->
         <activity
             android:name="com.lito.a5launcher.SplitCockpitActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden"
             android:exported="true"
             android:label="@string/split_cockpit_name"
             android:launchMode="singleTask"

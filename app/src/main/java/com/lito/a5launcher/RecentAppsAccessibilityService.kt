@@ -69,6 +69,12 @@ internal fun isCloseActionLabel(label: CharSequence?): Boolean {
         normalized.contains("cerrar")
 }
 
+internal fun isCompactDividerActionLabel(label: CharSequence?): Boolean {
+    val normalized = label?.toString()?.trim()?.lowercase(Locale.ROOT).orEmpty()
+    if (normalized.isEmpty()) return false
+    return normalized.contains("30%") || normalized.contains("30 %")
+}
+
 internal fun computeSplitDividerTargetX(
     displayWidthPx: Int,
     ratio: Float = DEFAULT_SPLIT_LEFT_RATIO,
@@ -89,7 +95,9 @@ internal fun canDragSplitDividerToCompactRatio(
     freeSnapEnabled: Boolean?,
 ): Boolean = snapMode == 0 || freeSnapEnabled == true
 
-internal const val DEFAULT_SPLIT_LEFT_RATIO = 0.205f
+// Safely above mFirstSplitTarget (9/16 * height = ~460–504 px on 2400×896) so even a fallback
+// drag never crosses into the left dismiss zone (< mFirstSplitTarget).
+internal const val DEFAULT_SPLIT_LEFT_RATIO = 0.215f
 
 class RecentAppsAccessibilityService : AccessibilityService() {
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -374,6 +382,16 @@ class RecentAppsAccessibilityService : AccessibilityService() {
             }
             return
         }
+        // Preferred path: invoke DividerView's native AccessibilityAction (`action_move_tl_30`),
+        // which calls `SplitLayout.snapToTarget(mDividePosition, mDividerSnapAlgorithm.getFirstSplitTarget())`
+        // directly in SystemUI—landing cleanly on ~20% without synthetic touch swipes, dismiss-zone
+        // risk, or the stock SystemUI `SplitDecorManager.onResized(tx, null)` NPE.
+        if (performCompactDividerSnapAction()) {
+            scheduleAutomation(CURTAIN_POST_SETTLE_MS) {
+                SplitTransitionCurtainOverlay.dismiss(fadeOut = true)
+            }
+            return
+        }
         val path = Path().apply {
             moveTo(centerX.toFloat(), centerY)
             lineTo(targetX, centerY)
@@ -399,6 +417,38 @@ class RecentAppsAccessibilityService : AccessibilityService() {
         if (!dispatched) {
             SplitTransitionCurtainOverlay.dismiss(fadeOut = true)
         }
+    }
+
+    @SuppressLint("DiscouragedApi")
+    private fun resolveSystemUiCompactDividerActionId(): Int = runCatching {
+        val sysUiRes = packageManager.getResourcesForApplication("com.android.systemui")
+        sysUiRes.getIdentifier("action_move_tl_30", "id", "com.android.systemui")
+    }.getOrDefault(0)
+
+    private fun performCompactDividerSnapAction(): Boolean {
+        val dividerRoot = runCatching {
+            windows.orEmpty()
+                .firstOrNull { it.type == AccessibilityWindowInfo.TYPE_SPLIT_SCREEN_DIVIDER }
+                ?.root
+        }.getOrNull() ?: return false
+        val expectedActionId = resolveSystemUiCompactDividerActionId()
+        var matchedNode: AccessibilityNodeInfo? = null
+        var matchedActionId = 0
+        traverse(dividerRoot) { node ->
+            if (matchedNode != null) return@traverse
+            val action = node.actionList.firstOrNull { candidate ->
+                (expectedActionId != 0 && candidate.id == expectedActionId) ||
+                    isCompactDividerActionLabel(candidate.label)
+            }
+            if (action != null) {
+                matchedNode = node
+                matchedActionId = action.id
+            }
+        }
+        val target = matchedNode ?: return false
+        val ok = target.performAction(matchedActionId)
+        Log.i(TAG, "Snapped split divider via AccessibilityAction id=$matchedActionId (ok=$ok).")
+        return ok
     }
 
     @SuppressLint("DiscouragedApi")
@@ -587,8 +637,8 @@ class RecentAppsAccessibilityService : AccessibilityService() {
         private const val DIVIDER_INITIAL_WAIT_MS = 550L
         private const val STAGE_TIMEOUT_MS = 3_000L
         private const val DIVIDER_TIMEOUT_MS = 3_500L
-        private const val DIVIDER_DRAG_DURATION_MS = 320L
-        private const val CURTAIN_POST_SETTLE_MS = 550L
+        private const val DIVIDER_DRAG_DURATION_MS = 380L
+        private const val CURTAIN_POST_SETTLE_MS = 450L
         private const val MAX_TRAVERSAL_NODES = 250
 
         @Volatile

@@ -834,8 +834,6 @@ fun DashboardScreen(
                     onSplitPickerModeChanged = { appsSplitPickerMode = it },
                     onClose = {
                         showApps = false
-                        appsSplitPickerMode = false
-                        appsOpenedDirectlyForSplit = false
                     },
                     onLaunch = {
                         viewModel.launchApp(
@@ -844,13 +842,9 @@ fun DashboardScreen(
                             hostContext = context,
                         )
                         showApps = false
-                        appsSplitPickerMode = false
-                        appsOpenedDirectlyForSplit = false
                     },
                     onLaunchSplitWithApp = { pkg, label ->
                         showApps = false
-                        appsSplitPickerMode = false
-                        appsOpenedDirectlyForSplit = false
                         viewModel.launchSplitScreenWithApp(pkg, label)
                     },
                     onAppInfo = viewModel::openAppInfo,

@@ -60,9 +60,22 @@ class RecentAppsAccessibilityServiceTest {
     }
 
     @Test
+    fun `isCompactDividerActionLabel matches localized 30 percent divider actions`() {
+        assertTrue(isCompactDividerActionLabel("Left 30%"))
+        assertTrue(isCompactDividerActionLabel("Pantalla esquerra al 30%"))
+        assertTrue(isCompactDividerActionLabel("Venstre 30 %"))
+        assertTrue(isCompactDividerActionLabel("Mover divisor al 30% izquierda"))
+        assertFalse(isCompactDividerActionLabel("Left 70%"))
+        assertFalse(isCompactDividerActionLabel("Left 50%"))
+        assertFalse(isCompactDividerActionLabel("Left full"))
+        assertFalse(isCompactDividerActionLabel(null))
+        assertFalse(isCompactDividerActionLabel(""))
+    }
+
+    @Test
     fun `computeSplitDividerTargetX and shouldDragSplitDivider target 20-80 safely`() {
         val target2400 = computeSplitDividerTargetX(2400)
-        assertEquals(492f, target2400, 0.5f)
+        assertEquals(516f, target2400, 0.5f)
         assertTrue(shouldDragSplitDivider(dividerCenterX = 1200, targetX = target2400))
         assertFalse(shouldDragSplitDivider(dividerCenterX = 480, targetX = target2400))
         assertEquals(2400f * 0.18f, computeSplitDividerTargetX(2400, 0.05f), 0.5f)
