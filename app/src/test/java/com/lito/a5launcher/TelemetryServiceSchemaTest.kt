@@ -88,15 +88,17 @@ class TelemetryServiceSchemaTest {
     @Test
     fun calibrationSurvivesANewBootWhenItsSchemaIsCompatible() {
         val restored = restoreConsumptionCalibration(
-            storedSchema = 1,
+            storedSchema = 3,
             storedFactor = 1.45,
             storedAnchorFuelLitres = 38,
             storedUncalibratedFuelLitres = 1.75,
+            storedEvidenceLitres = 8.0,
         )
 
         assertEquals(1.45, restored.factor, .000_001)
         assertEquals(38, restored.anchorFuelLitres)
         assertEquals(1.75, restored.uncalibratedFuelLitres, .000_001)
+        assertEquals(8.0, restored.evidenceLitres, .000_001)
     }
 
     @Test

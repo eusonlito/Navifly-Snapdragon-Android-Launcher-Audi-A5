@@ -204,34 +204,122 @@ class TelemetryDecoderTest {
     fun consumptionEstimatorReturnsFuelFlowWhileDrivingAndAtIdle() {
         assertEquals(.7, TripConsumptionEstimator.fuelFlowLitresPerHour(0, 900), .001)
         assertEquals(0.0, TripConsumptionEstimator.fuelFlowLitresPerHour(0, 500), .001)
+        // 90 km/h at 1,800 rpm: reference 4.0 * (1800 / 1642.4)^0.22 = 4.081 L/100km -> 3.673 L/h
         assertEquals(
-            3.78,
+            3.673,
             TripConsumptionEstimator.fuelFlowLitresPerHour(90, 1_800),
-            .001,
+            .01,
         )
     }
 
     @Test
-    fun consumptionEstimatorBlendsAConservativeHighSpeedReference() {
-        assertEquals(
-            5.7465,
-            TripConsumptionEstimator.fuelFlowLitresPerHour(120, 2_190),
-            .001,
-        )
-        assertEquals(
-            10.0027,
-            TripConsumptionEstimator.fuelFlowLitresPerHour(150, 2_737),
-            .001,
-        )
+    fun consumptionEstimatorFollowsContinuousHighSpeedReferenceWithoutCliff() {
+        val at110 = TripConsumptionEstimator.fuelFlowLitresPerHour(110, 2_007)
+        val at111 = TripConsumptionEstimator.fuelFlowLitresPerHour(111, 2_026)
+        val at120 = TripConsumptionEstimator.fuelFlowLitresPerHour(120, 2_190)
+        val at150 = TripConsumptionEstimator.fuelFlowLitresPerHour(150, 2_737)
+
+        assertEquals(5.28, at110, .01)
+        assertEquals(6.72, at120, .01)
+        assertEquals(13.20, at150, .01)
+        assertTrue(at111 / 111.0 > at110 / 110.0)
+        assertTrue(at120 / 120.0 > at111 / 111.0)
+        assertTrue(at150 / 150.0 > at120 / 120.0)
     }
 
     @Test
-    fun consumptionEstimatorKeepsTheExistingModelAtAndBelow110Kmh() {
+    fun consumptionEstimatorAppliesDfcoAcLoadAndColdStartWarmup() {
         assertEquals(
-            5.28,
-            TripConsumptionEstimator.fuelFlowLitresPerHour(110, 2_007),
-            .001,
+            0.0,
+            TripConsumptionEstimator.fuelFlowLitresPerHour(
+                speed = 90,
+                rpm = 1_800,
+                decelerationFuelCutoff = true,
+                acOn = true,
+                outsideTempCelsius = 30.0,
+                coldStartMultiplier = 1.2,
+            ),
+            .000_001,
         )
+        val idleWithoutAc = TripConsumptionEstimator.fuelFlowLitresPerHour(0, 850, acOn = false)
+        val idleCoolAc = TripConsumptionEstimator.fuelFlowLitresPerHour(
+            0, 850, acOn = true, outsideTempCelsius = 16.0,
+        )
+        val idleHotAc = TripConsumptionEstimator.fuelFlowLitresPerHour(
+            0, 850, acOn = true, outsideTempCelsius = 32.0,
+        )
+        assertEquals(0.85, idleCoolAc, .001)
+        assertEquals(1.08, idleHotAc, .001)
+        assertTrue(idleHotAc > idleCoolAc && idleCoolAc > idleWithoutAc)
+
+        val coldIdle = TripConsumptionEstimator.fuelFlowLitresPerHour(
+            0, 850, coldStartMultiplier = 1.20,
+        )
+        assertEquals(0.84, coldIdle, .001)
+    }
+
+    @Test
+    fun decelerationFuelCutoffTriggersOnlyOnSustainedInGearDeceleration() {
+        val detector = DecelerationFuelCutoffDetector()
+
+        // Steady cruise: never triggers
+        assertFalse(detector.observe(90, 1_650, 0L))
+        assertFalse(detector.observe(89, 1_630, 500L))
+        assertFalse(detector.observe(90, 1_650, 1_000L))
+
+        // Genuine deceleration in gear (>= 2 km/h drop)
+        assertFalse(detector.observe(89, 1_630, 1_500L))
+        assertTrue(detector.observe(88, 1_610, 2_000L))
+        assertTrue(detector.observe(85, 1_550, 2_500L))
+
+        // Accelerating immediately cancels DFCO
+        assertFalse(detector.observe(86, 1_580, 3_000L))
+
+        // Coasting in neutral (low RPM) must NOT trigger DFCO
+        assertFalse(detector.observe(84, 850, 3_500L))
+        assertFalse(detector.observe(80, 850, 4_000L))
+
+        // Re-engage gear and decelerate, then hold flat > 1.5s -> clears
+        assertFalse(detector.observe(78, 1_450, 4_500L))
+        assertTrue(detector.observe(76, 1_410, 5_000L))
+        assertTrue(detector.observe(76, 1_410, 6_000L))
+        assertFalse(detector.observe(76, 1_410, 6_600L))
+    }
+
+    @Test
+    fun coldStartWarmupScalesWithSoakTimeAmbientTempAndEngineRuntime() {
+        assertEquals(0.0, ColdStartWarmupModel.coldStartFractionFromSoak(10 * 60_000L), .001)
+        assertEquals(0.5, ColdStartWarmupModel.coldStartFractionFromSoak(52_500 * 60L), .01)
+        assertEquals(1.0, ColdStartWarmupModel.coldStartFractionFromSoak(120 * 60_000L), .001)
+        assertEquals(1.0, ColdStartWarmupModel.coldStartFractionFromSoak(null), .001)
+
+        val coldAtStart = ColdStartWarmupModel.multiplier(5.0, 0L, 1.0)
+        val coldMidWarmup = ColdStartWarmupModel.multiplier(5.0, 4 * 60_000L, 1.0)
+        val coldWarmedUp = ColdStartWarmupModel.multiplier(5.0, 8 * 60_000L, 1.0)
+        val warmAmbientAtStart = ColdStartWarmupModel.multiplier(25.0, 0L, 1.0)
+
+        assertEquals(1.22, coldAtStart, .001)
+        assertEquals(1.055, coldMidWarmup, .001)
+        assertEquals(1.0, coldWarmedUp, .001)
+        assertEquals(1.08, warmAmbientAtStart, .001)
+    }
+
+    @Test
+    fun tripSessionCutsFuelDuringInGearDecelerationAndAddsAcAndColdStart() {
+        val baseline = TripSessionTracker()
+        baseline.onTelemetry(90, 1_650, 40, 0L)
+        baseline.onTelemetry(88, 1_610, 40, 1_000L)
+        val beforeCoast = baseline.onTelemetry(85, 1_550, 40, 2_000L).fuelUsedLitres
+        val afterCoast = baseline.onTelemetry(82, 1_500, 40, 3_000L).fuelUsedLitres
+        assertEquals(beforeCoast, afterCoast, .000_001)
+
+        val coldWithAc = TripSessionTracker(TripSessionState(coldStartFraction = 1.0))
+        val warmNoAc = TripSessionTracker(TripSessionState(coldStartFraction = 0.0))
+        coldWithAc.onTelemetry(0, 850, 40, 0L, acOn = true, outsideTempCelsius = 8.0)
+        warmNoAc.onTelemetry(0, 850, 40, 0L, acOn = false, outsideTempCelsius = 8.0)
+        val coldUsed = coldWithAc.onTelemetry(0, 850, 40, 60_000L, acOn = true, outsideTempCelsius = 8.0).fuelUsedLitres
+        val warmUsed = warmNoAc.onTelemetry(0, 850, 40, 60_000L, acOn = false, outsideTempCelsius = 8.0).fuelUsedLitres
+        assertTrue(coldUsed > warmUsed)
     }
 
     @Test
@@ -514,8 +602,23 @@ class TelemetryDecoderTest {
             RangeConsumptionState(learnedConsumption = 3.5),
         )
 
-        assertEquals(6.9, estimator.estimate(3.5, 20.0), .000_001)
-        assertEquals(6.9, estimator.state().learnedConsumption, .000_001)
+        assertEquals(4.5, estimator.estimate(3.5, 20.0), .000_001)
+        assertEquals(4.5, estimator.state().learnedConsumption, .000_001)
+    }
+
+    @Test
+    fun rangeConsumptionAdaptsDownwardConservativelyOnSustainedHighwayCruising() {
+        val estimator = RangeConsumptionEstimator()
+
+        // Short coast does not cause an optimistic spike
+        assertEquals(6.9, estimator.estimate(5.0, 0.0), .000_001)
+        // Sustained 10 km efficient driving gently pulls estimate downward (max 25% weight)
+        assertEquals(6.425, estimator.estimate(5.0, 10.0), .001)
+
+        // Repeated 1 km segments at 5.2 L/100km teach learnedConsumption below 6.9
+        repeat(10) { estimator.add(distanceKm = 1.0, fuelLitres = .052) }
+        assertTrue(estimator.state().learnedConsumption < 6.0)
+        assertTrue(estimator.state().learnedConsumption >= 4.5)
     }
 
     @Test
@@ -1162,6 +1265,26 @@ class TelemetryDecoderTest {
         assertEquals(40, stabilizer.observe(36, elapsedRealtimeMs = 3_000L, distanceKm = 3.0))
         assertEquals(40, stabilizer.observe(36, elapsedRealtimeMs = 4_000L, distanceKm = 4.0))
         assertEquals(36, stabilizer.observe(36, elapsedRealtimeMs = 5_000L, distanceKm = 5.0))
+    }
+
+    @Test
+    fun calibrationFuelLevelSurvivesIdleDeduplicationGapsUnderTwentySeconds() {
+        val stabilizer = CalibrationFuelLevelStabilizer(
+            initialStableFuelLitres = 40,
+            requiredStableMs = 120_000L,
+            requiredStableDistanceKm = 2.0,
+        )
+
+        assertEquals(40, stabilizer.observe(36, elapsedRealtimeMs = 0L, distanceKm = 0.0))
+        // 15-second pause at steady idle (observed on Audi A5 MCU) must not wipe candidate
+        assertEquals(40, stabilizer.observe(36, elapsedRealtimeMs = 15_000L, distanceKm = 0.0))
+        assertEquals(40, stabilizer.observe(36, elapsedRealtimeMs = 30_000L, distanceKm = 0.5))
+        assertEquals(40, stabilizer.observe(36, elapsedRealtimeMs = 45_000L, distanceKm = 1.0))
+        assertEquals(40, stabilizer.observe(36, elapsedRealtimeMs = 60_000L, distanceKm = 1.5))
+        assertEquals(40, stabilizer.observe(36, elapsedRealtimeMs = 75_000L, distanceKm = 1.8))
+        assertEquals(40, stabilizer.observe(36, elapsedRealtimeMs = 90_000L, distanceKm = 1.9))
+        assertEquals(40, stabilizer.observe(36, elapsedRealtimeMs = 105_000L, distanceKm = 2.0))
+        assertEquals(36, stabilizer.observe(36, elapsedRealtimeMs = 120_000L, distanceKm = 2.1))
     }
 
     @Test

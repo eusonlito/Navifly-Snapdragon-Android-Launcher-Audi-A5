@@ -69,7 +69,7 @@ import java.io.File
 private fun JSONObject.longOrNull(key: String): Long? = (opt(key) as? Number)?.toLong()
 
 private const val CURRENT_TRIP_SCHEMA = 6
-private const val CURRENT_CONSUMPTION_CALIBRATION_SCHEMA = 2
+private const val CURRENT_CONSUMPTION_CALIBRATION_SCHEMA = 3
 internal const val STATISTICS_PUBLISH_INTERVAL_MS = 1_000L
 internal const val STARTUP_CLIMATE_SUPPRESS_MS = 8_000L
 internal const val ENGINE_TRANSITION_CLIMATE_SUPPRESS_MS = 6_000L
@@ -211,14 +211,14 @@ internal fun restoreConsumptionCalibration(
     storedUncalibratedFuelLitres: Double,
     storedEvidenceLitres: Double = 0.0,
 ): ConsumptionCalibrationState {
-    if (storedSchema !in 1..CURRENT_CONSUMPTION_CALIBRATION_SCHEMA) {
+    if (storedSchema != CURRENT_CONSUMPTION_CALIBRATION_SCHEMA) {
         return ConsumptionCalibrationState()
     }
     return ConsumptionCalibrationState(
         factor = storedFactor.takeIf { it.isFinite() && it > 0.0 } ?: 1.0,
         anchorFuelLitres = storedAnchorFuelLitres.takeIf { it > 0 },
         uncalibratedFuelLitres = storedUncalibratedFuelLitres.validMetric(),
-        evidenceLitres = if (storedSchema >= 2) storedEvidenceLitres.validMetric() else 0.0,
+        evidenceLitres = storedEvidenceLitres.validMetric(),
     )
 }
 
@@ -366,6 +366,8 @@ class TelemetryService : Service() {
         private const val TRIP_RECENT_CONSUMPTION = "recent_consumption"
         private const val TRIP_RANGE_BASELINE_BITS = "range_baseline_bits"
         private const val TRIP_MOVING_ELAPSED_MS = "moving_elapsed_ms"
+        private const val TRIP_ENGINE_RUNNING_ELAPSED_MS = "engine_running_elapsed_ms"
+        private const val TRIP_COLD_START_FRACTION_BITS = "cold_start_fraction_bits"
         private const val TRIP_MAXIMUM_SPEED_KMH = "maximum_speed_kmh"
         private const val TRIP_INITIAL_OBSERVED_FUEL_LITRES = "initial_observed_fuel_litres"
         private const val TRIP_CURRENT_OBSERVED_FUEL_LITRES = "current_observed_fuel_litres"
@@ -724,11 +726,13 @@ class TelemetryService : Service() {
                                     decision to distanceSinceRefuelTracker.distanceKm()
                                 }
                             val tripMetrics = tripSession.onTelemetryWithFuelDecision(
-                                telemetry.speed,
-                                telemetry.rpm,
-                                telemetry.fuelLitres,
-                                now,
-                                fuelDecision,
+                                speedKmh = telemetry.speed,
+                                rpm = telemetry.rpm,
+                                fuelLitres = telemetry.fuelLitres,
+                                elapsedRealtimeMs = now,
+                                fuelDecision = fuelDecision,
+                                acOn = isClimateAcActive(),
+                                outsideTempCelsius = telemetry.outsideTemperatureCelsius,
                             )
                             _rangeFlow.value = authoritativeRangeKm(tripMetrics)
                             val tripFuelUsage = CumulativeFuelUsage(
@@ -1596,6 +1600,16 @@ class TelemetryService : Service() {
         } else epochNow
         fun restoredDouble(key: String, fallback: Double = 0.0): Double =
             if (sameBoot) tripPreferences.getNonNegativeDoubleBits(key, fallback) else fallback
+        val previousUpdatedAtEpochMs = tripPreferences.getLong(TRIP_UPDATED_AT_EPOCH_MS, 0L)
+        val soakMs = previousUpdatedAtEpochMs
+            .takeIf { it in 1L..epochNow }
+            ?.let { epochNow - it }
+        val coldStartFraction = if (sameBoot) {
+            tripPreferences.getNonNegativeDoubleBits(TRIP_COLD_START_FRACTION_BITS, 0.0)
+                .coerceIn(0.0, 1.0)
+        } else {
+            ColdStartWarmupModel.coldStartFractionFromSoak(soakMs)
+        }
         val rangeConsumptionState = restoreRangeConsumptionState()
         lastPersistedRangeState = rangeConsumptionState
         val recoveredFuel = restoreTripFuelCheckpoint(
@@ -1633,6 +1647,10 @@ class TelemetryService : Service() {
                 movingElapsedMs = if (sameBoot) {
                     tripPreferences.getLong(TRIP_MOVING_ELAPSED_MS, 0L).coerceAtLeast(0L)
                 } else 0L,
+                engineRunningElapsedMs = if (sameBoot) {
+                    tripPreferences.getLong(TRIP_ENGINE_RUNNING_ELAPSED_MS, 0L).coerceAtLeast(0L)
+                } else 0L,
+                coldStartFraction = coldStartFraction,
                 maximumSpeedKmh = if (sameBoot) {
                     validMaximumSpeedKmh(tripPreferences.getInt(TRIP_MAXIMUM_SPEED_KMH, 0))
                 } else 0,
@@ -1793,11 +1811,13 @@ class TelemetryService : Service() {
             closeCurrentPartial(System.currentTimeMillis())
         }
         val tripMetrics = tripSession.onTelemetryWithFuelDecision(
-            telemetry.speed,
-            telemetry.rpm,
-            fuelLitres,
-            now,
-            decision,
+            speedKmh = telemetry.speed,
+            rpm = telemetry.rpm,
+            fuelLitres = fuelLitres,
+            elapsedRealtimeMs = now,
+            fuelDecision = decision,
+            acOn = isClimateAcActive(),
+            outsideTempCelsius = telemetry.outsideTemperatureCelsius,
         )
         publishTripMetrics(tripMetrics, now, updateTotal = false)
         val partialUpdate = distanceSinceRefuelTracker.advanceWithFuelDecision(
@@ -1886,6 +1906,8 @@ class TelemetryService : Service() {
                         .toRawBits(),
                 )
                 putLong(TRIP_MOVING_ELAPSED_MS, state.movingElapsedMs)
+                putLong(TRIP_ENGINE_RUNNING_ELAPSED_MS, state.engineRunningElapsedMs)
+                putLong(TRIP_COLD_START_FRACTION_BITS, state.coldStartFraction.toRawBits())
                 putInt(TRIP_MAXIMUM_SPEED_KMH, state.maximumSpeedKmh)
                 state.initialObservedFuelLitres?.let {
                     putInt(TRIP_INITIAL_OBSERVED_FUEL_LITRES, it)
@@ -1949,6 +1971,9 @@ class TelemetryService : Service() {
         journeyHistoryManager.closePartial(latestPartial, endedAtEpochMs)
         scope.launch(Dispatchers.IO) { publishJourneyHistory() }
     }
+
+    private fun isClimateAcActive(): Boolean =
+        _climateFlow.value.let { it.available && it.powerOn && it.acOn }
 
     private fun restoreRangeConsumptionState(): RangeConsumptionState {
         if (rangePreferences.getInt(RANGE_SCHEMA, 0) != CURRENT_RANGE_SCHEMA) {

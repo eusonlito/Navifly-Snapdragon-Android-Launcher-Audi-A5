@@ -31,17 +31,22 @@ class ConsumptionCalibrationStoreTest {
     }
 
     @Test
-    fun schemaOneCalibrationRestoresWithoutInventingEvidence() {
+    fun legacyCalibrationSchemasResetCleanlyForUpdatedConsumptionModel() {
         assertEquals(
-            ConsumptionCalibrationState(
-                factor = 1.2,
-                anchorFuelLitres = 40,
-                uncalibratedFuelLitres = 1.5,
-                evidenceLitres = 0.0,
-            ),
+            ConsumptionCalibrationState(),
             restoreConsumptionCalibration(
                 storedSchema = 1,
                 storedFactor = 1.2,
+                storedAnchorFuelLitres = 40,
+                storedUncalibratedFuelLitres = 1.5,
+                storedEvidenceLitres = 20.0,
+            ),
+        )
+        assertEquals(
+            ConsumptionCalibrationState(),
+            restoreConsumptionCalibration(
+                storedSchema = 2,
+                storedFactor = 1.25,
                 storedAnchorFuelLitres = 40,
                 storedUncalibratedFuelLitres = 1.5,
                 storedEvidenceLitres = 20.0,

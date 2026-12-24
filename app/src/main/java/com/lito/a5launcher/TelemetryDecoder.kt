@@ -491,33 +491,39 @@ sealed interface GearDecision {
 }
 
 object TripConsumptionEstimator {
-    fun fuelFlowLitresPerHour(speed: Int, rpm: Int): Double {
+    fun fuelFlowLitresPerHour(
+        speed: Int,
+        rpm: Int,
+        decelerationFuelCutoff: Boolean = false,
+        acOn: Boolean = false,
+        outsideTempCelsius: Double? = null,
+        coldStartMultiplier: Double = 1.0,
+    ): Double {
         if (rpm <= ENGINE_OFF_RPM) return 0.0
-        if (speed <= MOVING_SPEED_KMH) return IDLE_FUEL_FLOW_LPH
-        val rpmFactor = rpm.toDouble() / RPM_REFERENCE
-        val speedDrag = if (speed > AERODYNAMIC_SPEED_THRESHOLD_KMH) {
-            (speed - AERODYNAMIC_SPEED_THRESHOLD_KMH) * AERODYNAMIC_CONSUMPTION_PER_KMH
-        } else 0.0
-        val provisionalConsumption = BASE_CONSUMPTION_L_PER_100_KM + rpmFactor + speedDrag
-        val reference = vehicleCruiseReference(speed, rpm)
-        val consumptionLitresPer100Km = when {
-            reference == null -> provisionalConsumption
-            speed <= AERODYNAMIC_SPEED_THRESHOLD_KMH -> maxOf(provisionalConsumption, reference)
-            else -> {
-                val referenceWeight = (
-                    (speed - AERODYNAMIC_SPEED_THRESHOLD_KMH).toDouble() /
-                        REFERENCE_BLEND_DISTANCE_KMH
-                    ).coerceIn(0.0, 1.0) * MAX_REFERENCE_WEIGHT
-                maxOf(
-                    provisionalConsumption,
-                    provisionalConsumption + (reference - provisionalConsumption) * referenceWeight,
-                )
-            }
+        if (decelerationFuelCutoff) return 0.0
+        val baseFlowLitresPerHour = if (speed <= MOVING_SPEED_KMH) {
+            IDLE_FUEL_FLOW_LPH
+        } else {
+            val consumptionLitresPer100Km = vehicleCruiseReference(speed, rpm)
+                ?: (BASE_CONSUMPTION_L_PER_100_KM + rpm.toDouble() / RPM_REFERENCE)
+            maxOf(IDLE_FUEL_FLOW_LPH, consumptionLitresPer100Km * speed / 100.0)
         }
-        return maxOf(
-            IDLE_FUEL_FLOW_LPH,
-            consumptionLitresPer100Km * speed / 100.0,
-        )
+        val warmupScale = coldStartMultiplier.takeIf { it.isFinite() }?.coerceAtLeast(1.0) ?: 1.0
+        val acLoadLitresPerHour = if (acOn) {
+            acCompressorLoadLitresPerHour(outsideTempCelsius)
+        } else {
+            0.0
+        }
+        return baseFlowLitresPerHour * warmupScale + acLoadLitresPerHour
+    }
+
+    internal fun acCompressorLoadLitresPerHour(outsideTempCelsius: Double?): Double {
+        val temp = outsideTempCelsius?.takeIf { it.isFinite() }
+            ?: return DEFAULT_AC_LOAD_LPH
+        val coolingFraction = (
+            (temp - AC_LOW_LOAD_TEMP_C) / (AC_HIGH_LOAD_TEMP_C - AC_LOW_LOAD_TEMP_C)
+            ).coerceIn(0.0, 1.0)
+        return MIN_AC_LOAD_LPH + (MAX_AC_LOAD_LPH - MIN_AC_LOAD_LPH) * coolingFraction
     }
 
     private fun vehicleCruiseReference(speed: Int, rpm: Int): Double? {
@@ -544,10 +550,11 @@ object TripConsumptionEstimator {
     private const val IDLE_FUEL_FLOW_LPH = .7
     private const val BASE_CONSUMPTION_L_PER_100_KM = 3.2
     private const val RPM_REFERENCE = 1_800.0
-    private const val AERODYNAMIC_SPEED_THRESHOLD_KMH = 110
-    private const val AERODYNAMIC_CONSUMPTION_PER_KMH = .02
-    private const val REFERENCE_BLEND_DISTANCE_KMH = 20.0
-    private const val MAX_REFERENCE_WEIGHT = .35
+    private const val DEFAULT_AC_LOAD_LPH = .25
+    private const val MIN_AC_LOAD_LPH = .15
+    private const val MAX_AC_LOAD_LPH = .38
+    private const val AC_LOW_LOAD_TEMP_C = 18.0
+    private const val AC_HIGH_LOAD_TEMP_C = 32.0
     private const val SIXTH_GEAR_KMH_PER_1_000_RPM = 54.798
     private const val REGIME_EXPONENT = .22
     private const val MIN_REGIME_RATIO = .75
@@ -582,6 +589,152 @@ object TripConsumptionEstimator {
         val speedKmh: Int,
         val consumptionLitresPer100Km: Double,
     )
+}
+
+/**
+ * Detects sustained deceleration while engaged in gear (Deceleration Fuel
+ * Cut-Off, DFCO), where modern 2.0 TDI injection drops to 0.0 L/h.
+ *
+ * Requires at least a 2 km/h drop within a short sliding window to ignore
+ * integer CAN speed quantization jitter, verifies an in-gear speed/RPM ratio
+ * to exclude neutral coasting, and deactivates immediately on any speed rise
+ * or once speed holds flat beyond the hold timeout.
+ */
+internal class DecelerationFuelCutoffDetector {
+    private val recentSamples = ArrayDeque<SpeedSample>()
+    private var previousSpeedKmh: Int? = null
+    private var lastObservationAtMs: Long? = null
+    private var lastDropAtMs: Long? = null
+    private var active = false
+
+    fun observe(speedKmh: Int, rpm: Int, elapsedRealtimeMs: Long): Boolean {
+        val currentSpeed = speedKmh.coerceAtLeast(0)
+        val previousTime = lastObservationAtMs
+        if (
+            previousTime != null &&
+            (elapsedRealtimeMs < previousTime ||
+                elapsedRealtimeMs - previousTime > MAX_OBSERVATION_GAP_MS)
+        ) {
+            reset()
+        }
+        lastObservationAtMs = elapsedRealtimeMs
+
+        val previousSpeed = previousSpeedKmh
+        previousSpeedKmh = currentSpeed
+
+        if (!isInGearAboveRecoveryRpm(currentSpeed, rpm)) {
+            recentSamples.clear()
+            active = false
+            lastDropAtMs = null
+            return false
+        }
+
+        recentSamples.addLast(SpeedSample(elapsedRealtimeMs, currentSpeed))
+        while (
+            recentSamples.isNotEmpty() &&
+            elapsedRealtimeMs - recentSamples.first().elapsedRealtimeMs > DECEL_WINDOW_MS
+        ) {
+            recentSamples.removeFirst()
+        }
+
+        if (previousSpeed != null && currentSpeed > previousSpeed) {
+            active = false
+            lastDropAtMs = null
+            return false
+        }
+
+        val recentPeakSpeed = recentSamples.maxOfOrNull { it.speedKmh } ?: currentSpeed
+        val isDroppingNow = previousSpeed != null && currentSpeed < previousSpeed
+        if (currentSpeed <= recentPeakSpeed - MIN_SPEED_DROP_KMH) {
+            if (!active || isDroppingNow) {
+                lastDropAtMs = elapsedRealtimeMs
+            }
+            active = true
+        } else if (active && isDroppingNow) {
+            lastDropAtMs = elapsedRealtimeMs
+        }
+
+        val dropTime = lastDropAtMs
+        if (active && (dropTime == null || elapsedRealtimeMs - dropTime > HOLD_TIMEOUT_MS)) {
+            active = false
+            lastDropAtMs = null
+        }
+        return active
+    }
+
+    fun isActive(): Boolean = active
+
+    fun reset() {
+        recentSamples.clear()
+        previousSpeedKmh = null
+        lastObservationAtMs = null
+        lastDropAtMs = null
+        active = false
+    }
+
+    private fun isInGearAboveRecoveryRpm(speedKmh: Int, rpm: Int): Boolean {
+        if (speedKmh < MIN_DFCO_SPEED_KMH || rpm < MIN_DFCO_RPM) return false
+        val kmhPer1000Rpm = speedKmh * 1_000.0 / rpm
+        return kmhPer1000Rpm in MIN_IN_GEAR_KMH_PER_1000_RPM..MAX_IN_GEAR_KMH_PER_1000_RPM
+    }
+
+    private data class SpeedSample(
+        val elapsedRealtimeMs: Long,
+        val speedKmh: Int,
+    )
+
+    private companion object {
+        const val MIN_DFCO_SPEED_KMH = 15
+        const val MIN_DFCO_RPM = 1_250
+        const val MIN_IN_GEAR_KMH_PER_1000_RPM = 7.0
+        const val MAX_IN_GEAR_KMH_PER_1000_RPM = 62.0
+        const val MIN_SPEED_DROP_KMH = 2
+        const val DECEL_WINDOW_MS = 1_500L
+        const val HOLD_TIMEOUT_MS = 1_500L
+        const val MAX_OBSERVATION_GAP_MS = 2_000L
+    }
+}
+
+/**
+ * Estimates cold-start fuel enrichment from soak time before startup,
+ * ambient temperature, and accumulated engine-running time in the current trip.
+ */
+internal object ColdStartWarmupModel {
+    fun coldStartFractionFromSoak(soakMs: Long?): Double {
+        val elapsed = soakMs ?: return 1.0
+        if (elapsed <= WARM_SOAK_MS) return 0.0
+        if (elapsed >= COLD_SOAK_MS) return 1.0
+        return (elapsed - WARM_SOAK_MS).toDouble() / (COLD_SOAK_MS - WARM_SOAK_MS)
+    }
+
+    fun multiplier(
+        outsideTempCelsius: Double?,
+        engineRunningElapsedMs: Long,
+        initialColdnessFraction: Double,
+    ): Double {
+        val coldness = initialColdnessFraction.takeIf { it.isFinite() }?.coerceIn(0.0, 1.0)
+            ?: return 1.0
+        if (coldness <= 0.0) return 1.0
+        val temp = outsideTempCelsius?.takeIf { it.isFinite() } ?: return 1.0
+        val remaining = (
+            1.0 - engineRunningElapsedMs.coerceAtLeast(0L).toDouble() / WARMUP_DURATION_MS
+            ).coerceIn(0.0, 1.0)
+        if (remaining <= 0.0) return 1.0
+        val ambientColdFactor = (
+            (WARM_AMBIENT_TEMP_C - temp) / (WARM_AMBIENT_TEMP_C - COLD_AMBIENT_TEMP_C)
+            ).coerceIn(0.0, 1.0)
+        val maxBonus = MIN_COLD_START_BONUS +
+            (MAX_COLD_START_BONUS - MIN_COLD_START_BONUS) * ambientColdFactor
+        return 1.0 + maxBonus * coldness * remaining * remaining
+    }
+
+    private const val WARM_SOAK_MS = 15 * 60_000L
+    private const val COLD_SOAK_MS = 90 * 60_000L
+    private const val WARMUP_DURATION_MS = 8 * 60_000L
+    private const val COLD_AMBIENT_TEMP_C = 5.0
+    private const val WARM_AMBIENT_TEMP_C = 25.0
+    private const val MIN_COLD_START_BONUS = .08
+    private const val MAX_COLD_START_BONUS = .22
 }
 
 /**
@@ -799,14 +952,14 @@ class RangeConsumptionEstimator(
         val recent = recentConsumption.takeIf { it.isFinite() && it > 0.0 }
             ?.coerceIn(MIN_CONSUMPTION, MAX_CONSUMPTION)
             ?: return baselineConsumption
-        if (recent <= baselineConsumption) return baselineConsumption
-        val recentWeight = (
-            recentDistanceKm.validMetric() / FULL_RECENT_INFLUENCE_KM
-            ).coerceIn(0.0, 1.0) * MAX_RECENT_WEIGHT
-        return maxOf(
-            baselineConsumption,
-            baselineConsumption * (1.0 - recentWeight) + recent * recentWeight,
-        )
+        val progress = (recentDistanceKm.validMetric() / FULL_RECENT_INFLUENCE_KM).coerceIn(0.0, 1.0)
+        val recentWeight = progress * if (recent >= baselineConsumption) {
+            MAX_RECENT_WEIGHT
+        } else {
+            MAX_RECENT_DOWNWARD_WEIGHT
+        }
+        return (baselineConsumption * (1.0 - recentWeight) + recent * recentWeight)
+            .coerceIn(MIN_CONSUMPTION, MAX_CONSUMPTION)
     }
 
     fun baselineConsumption(): Double = baselineConsumption
@@ -835,12 +988,13 @@ class RangeConsumptionEstimator(
 
     private companion object {
         const val DEFAULT_CONSUMPTION = DEFAULT_RANGE_CONSUMPTION_L_PER_100_KM
-        const val MIN_CONSUMPTION = DEFAULT_CONSUMPTION
+        const val MIN_CONSUMPTION = 4.5
         const val MAX_CONSUMPTION = 15.0
         const val LEARNING_SEGMENT_KM = 1.0
         const val LEARNING_WEIGHT = .1
         const val FULL_RECENT_INFLUENCE_KM = 10.0
         const val MAX_RECENT_WEIGHT = .6
+        const val MAX_RECENT_DOWNWARD_WEIGHT = .25
         const val MATERIAL_LEARNING_CHANGE = .001
     }
 }
@@ -911,6 +1065,8 @@ data class TripSessionState(
     val maximumSpeedKmh: Int = 0,
     val initialObservedFuelLitres: Int? = null,
     val currentObservedFuelLitres: Int? = null,
+    val engineRunningElapsedMs: Long = 0L,
+    val coldStartFraction: Double = 0.0,
 )
 
 /**
@@ -988,7 +1144,7 @@ internal class CalibrationFuelLevelStabilizer(
     private companion object {
         const val REQUIRED_STABLE_MS = 120_000L
         const val REQUIRED_STABLE_DISTANCE_KM = 2.0
-        const val MAXIMUM_OBSERVATION_GAP_MS = 2_000L
+        const val MAXIMUM_OBSERVATION_GAP_MS = 20_000L
     }
 }
 
@@ -1016,6 +1172,7 @@ class TripSessionTracker(
         initialState.calibrationAnchorFuelLitres,
     )
     private val accelerationFuelEstimator = PositiveAccelerationFuelEstimator()
+    private val decelerationFuelCutoffDetector = DecelerationFuelCutoffDetector()
     private val recentConsumption = RecentConsumptionTracker(initialState.recentConsumptionState)
     private val rangeEstimator = RangeConsumptionEstimator(
         initialState.rangeConsumptionState,
@@ -1023,6 +1180,11 @@ class TripSessionTracker(
     )
     private var persistenceVersion = 0L
     private var movingElapsedMs = initialState.movingElapsedMs.coerceAtLeast(0L)
+    private var engineRunningElapsedMs = initialState.engineRunningElapsedMs.coerceAtLeast(0L)
+    private val coldStartFraction = initialState.coldStartFraction
+        .takeIf { it.isFinite() }?.coerceIn(0.0, 1.0) ?: 0.0
+    private var acOn = false
+    private var outsideTempCelsius: Double? = null
     private var maximumSpeedKmh = validMaximumSpeedKmh(initialState.maximumSpeedKmh)
     private var initialObservedFuelLitres = initialState.initialObservedFuelLitres
         ?.takeIf { it > 0 }
@@ -1035,14 +1197,18 @@ class TripSessionTracker(
         rpm: Int,
         fuelLitres: Int,
         elapsedRealtimeMs: Long,
+        acOn: Boolean = false,
+        outsideTempCelsius: Double? = null,
     ): TripMetricsSnapshot {
         val fuelDecision = refuelDetector?.observeDetailed(speedKmh, fuelLitres)
         return onTelemetryWithFuelDecision(
-            speedKmh,
-            rpm,
-            fuelLitres,
-            elapsedRealtimeMs,
-            fuelDecision,
+            speedKmh = speedKmh,
+            rpm = rpm,
+            fuelLitres = fuelLitres,
+            elapsedRealtimeMs = elapsedRealtimeMs,
+            fuelDecision = fuelDecision,
+            acOn = acOn,
+            outsideTempCelsius = outsideTempCelsius,
         )
     }
 
@@ -1053,12 +1219,18 @@ class TripSessionTracker(
         fuelLitres: Int,
         elapsedRealtimeMs: Long,
         fuelDecision: ConfirmedFuelLevelChange?,
+        acOn: Boolean = false,
+        outsideTempCelsius: Double? = null,
     ): TripMetricsSnapshot {
         advanceTo(elapsedRealtimeMs)
         val nextSpeedKmh = validVehicleSpeedKmh(speedKmh) ?: 0
+        val nextRpm = rpm.coerceAtLeast(0)
         addAccelerationFuel(accelerationFuelEstimator.observe(nextSpeedKmh))
+        decelerationFuelCutoffDetector.observe(nextSpeedKmh, nextRpm, elapsedRealtimeMs)
         this.speedKmh = nextSpeedKmh
-        this.rpm = rpm.coerceAtLeast(0)
+        this.rpm = nextRpm
+        this.acOn = acOn
+        this.outsideTempCelsius = outsideTempCelsius?.takeIf { it.isFinite() }
         maximumSpeedKmh = maxOf(maximumSpeedKmh, this.speedKmh)
         lastTelemetryElapsedMs = elapsedRealtimeMs
         if (startedAtElapsedMs == null && this.speedKmh > 0) {
@@ -1087,9 +1259,21 @@ class TripSessionTracker(
 
         val elapsedHours = elapsedMs / 3_600_000.0
         if (speedKmh > MAX_IDLE_SPEED_KMH) movingElapsedMs += elapsedMs
+        val warmupMultiplier = ColdStartWarmupModel.multiplier(
+            outsideTempCelsius = outsideTempCelsius,
+            engineRunningElapsedMs = engineRunningElapsedMs,
+            initialColdnessFraction = coldStartFraction,
+        )
+        if (rpm > ENGINE_RUNNING_RPM_THRESHOLD) engineRunningElapsedMs += elapsedMs
         val distanceDeltaKm = speedKmh * elapsedHours
-        val rawFuelDelta = TripConsumptionEstimator
-            .fuelFlowLitresPerHour(speedKmh, rpm) * elapsedHours
+        val rawFuelDelta = TripConsumptionEstimator.fuelFlowLitresPerHour(
+            speed = speedKmh,
+            rpm = rpm,
+            decelerationFuelCutoff = decelerationFuelCutoffDetector.isActive(),
+            acOn = acOn,
+            outsideTempCelsius = outsideTempCelsius,
+            coldStartMultiplier = warmupMultiplier,
+        ) * elapsedHours
         distanceKm += distanceDeltaKm
         recordEstimatedFuel(
             rawFuelLitres = rawFuelDelta,
@@ -1289,11 +1473,14 @@ class TripSessionTracker(
         maximumSpeedKmh = maximumSpeedKmh,
         initialObservedFuelLitres = initialObservedFuelLitres,
         currentObservedFuelLitres = currentObservedFuelLitres,
+        engineRunningElapsedMs = engineRunningElapsedMs,
+        coldStartFraction = coldStartFraction,
     )
 
     private companion object {
         const val MAX_INTEGRATION_INTERVAL_MS = 30_000L
         const val TELEMETRY_FRESHNESS_MS = 2_000L
+        const val ENGINE_RUNNING_RPM_THRESHOLD = 500
         const val CALIBRATION_DROP_LITRES = 4
         const val MIN_CALIBRATION_FACTOR = .7
         const val MAX_CALIBRATION_FACTOR = 1.8
