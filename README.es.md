@@ -45,7 +45,10 @@ No instales esta versión esperando compatibilidad con:
 
 - Velocidad, revoluciones, marcha estimada y testigos del vehículo.
 - Tiempo, viaje, consumo estimado, distancia desde el último repostaje,
-  autonomía, combustible y odómetro.
+  autonomía, combustible y odómetro, con soporte opcional **OBD2 Bluetooth LE**
+  (**Vgate iCar Pro BLE 4.0**) en Ajustes → OBD2 para lectura real de caudal de
+  combustible, temperatura de refrigerante, presión de admisión/carga y
+  respaldo automático al modelo físico CAN cuando no hay adaptador conectado.
 - Estadísticas acumuladas de todos los viajes, accesibles al pulsar el
   odómetro, además de las de cada viaje y parcial entre repostajes. Se puede
   navegar entre periodos con un gesto lateral; al volver a abrir el panel se

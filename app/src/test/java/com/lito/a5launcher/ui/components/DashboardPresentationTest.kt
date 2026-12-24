@@ -60,6 +60,7 @@ class DashboardPresentationTest {
             listOf(
                 LauncherSettingsTab.TRIPS,
                 LauncherSettingsTab.MAP,
+                LauncherSettingsTab.OBD2,
                 LauncherSettingsTab.ASSISTANT,
                 LauncherSettingsTab.LOGS,
                 LauncherSettingsTab.THEMES,

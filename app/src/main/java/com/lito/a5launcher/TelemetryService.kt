@@ -45,6 +45,7 @@ import com.lito.a5launcher.model.TurnSignalsState
 import com.lito.a5launcher.model.VehicleClimateState
 import com.lito.a5launcher.model.VehicleImmediateState
 import com.lito.a5launcher.model.VehicleLightsState
+import com.lito.a5launcher.obd.ObdTelemetryManager
 import com.lito.a5launcher.ui.components.FLOATING_HUD_PREF_KEY
 import com.lito.a5launcher.ui.components.FloatingCockpitOverlayController
 import com.szchoiceway.eventcenter.ICallbackfn
@@ -522,6 +523,8 @@ class TelemetryService : Service() {
         private set
     internal lateinit var adbWifiAutoController: AdbWifiAutoController
         private set
+    internal lateinit var obdTelemetryManager: ObdTelemetryManager
+        private set
     private lateinit var functionalEventTelemetryRecorder: FunctionalEventTelemetryRecorder
     private lateinit var vehicleTraceRecorder: VehicleTraceRecorder
     private lateinit var functionalEventPublisher: FunctionalEventPublisher
@@ -707,6 +710,9 @@ class TelemetryService : Service() {
                                         elapsedMs = now,
                                     )
                                 }
+                                if (::obdTelemetryManager.isInitialized) {
+                                    obdTelemetryManager.onEngineStateChanged(engineRunningNow)
+                                }
                             }
                             _fuelFlow.value = telemetry.fuelLitres
                             _calculatedGearFlow.value = gearTelemetryCoordinator.update(
@@ -725,6 +731,11 @@ class TelemetryService : Service() {
                                 ?.let { decision ->
                                     decision to distanceSinceRefuelTracker.distanceKm()
                                 }
+                            val obdLive = if (::obdTelemetryManager.isInitialized) {
+                                obdTelemetryManager.currentLiveTelemetry
+                            } else {
+                                null
+                            }
                             val tripMetrics = tripSession.onTelemetryWithFuelDecision(
                                 speedKmh = telemetry.speed,
                                 rpm = telemetry.rpm,
@@ -733,6 +744,8 @@ class TelemetryService : Service() {
                                 fuelDecision = fuelDecision,
                                 acOn = isClimateAcActive(),
                                 outsideTempCelsius = telemetry.outsideTemperatureCelsius,
+                                obdFuelFlowLitresPerHour = obdLive?.freshFuelFlowLitresPerHour(now),
+                                obdCoolantTempCelsius = obdLive?.freshCoolantTempCelsius(now),
                             )
                             _rangeFlow.value = authoritativeRangeKm(tripMetrics)
                             val tripFuelUsage = CumulativeFuelUsage(
@@ -954,6 +967,17 @@ class TelemetryService : Service() {
         restoreLastKnownClimateSeed()
         initializeFunctionalEvents()
         adbWifiAutoController = AdbWifiAutoController(this).also { it.start() }
+        obdTelemetryManager = ObdTelemetryManager(
+            context = applicationContext,
+            onDiagnosticEvent = { message ->
+                if (::rawEventStreamRecorder.isInitialized && rawEventStreamRecorder.isRecording) {
+                    rawEventStreamRecorder.recordBroadcastEvent(
+                        action = "OBD2_DIAGNOSTIC",
+                        extras = mapOf("message" to message),
+                    )
+                }
+            },
+        ).also { it.start() }
         val refuelState = refuelStore.read()
         confirmedRefuelDetector = ConfirmedRefuelDetector(
             refuelState.lastFuelLitres,
@@ -1062,6 +1086,9 @@ class TelemetryService : Service() {
         }
         if (::adbWifiAutoController.isInitialized) {
             runCatching { adbWifiAutoController.close() }.let { }
+        }
+        if (::obdTelemetryManager.isInitialized) {
+            runCatching { obdTelemetryManager.stop() }.let { }
         }
         super.onDestroy()
     }
@@ -1810,6 +1837,11 @@ class TelemetryService : Service() {
         if (decision is ConfirmedFuelLevelChange.Refuel && resetPartialStatistics) {
             closeCurrentPartial(System.currentTimeMillis())
         }
+        val obdLive = if (::obdTelemetryManager.isInitialized) {
+            obdTelemetryManager.currentLiveTelemetry
+        } else {
+            null
+        }
         val tripMetrics = tripSession.onTelemetryWithFuelDecision(
             speedKmh = telemetry.speed,
             rpm = telemetry.rpm,
@@ -1818,6 +1850,8 @@ class TelemetryService : Service() {
             fuelDecision = decision,
             acOn = isClimateAcActive(),
             outsideTempCelsius = telemetry.outsideTemperatureCelsius,
+            obdFuelFlowLitresPerHour = obdLive?.freshFuelFlowLitresPerHour(now),
+            obdCoolantTempCelsius = obdLive?.freshCoolantTempCelsius(now),
         )
         publishTripMetrics(tripMetrics, now, updateTotal = false)
         val partialUpdate = distanceSinceRefuelTracker.advanceWithFuelDecision(

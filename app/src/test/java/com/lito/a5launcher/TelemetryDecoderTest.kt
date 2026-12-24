@@ -323,6 +323,63 @@ class TelemetryDecoderTest {
     }
 
     @Test
+    fun tripSessionPrefersRealObdFuelFlowWithoutCalibrationOrAccelerationDoubleCountingAndFallsBackCleanly() {
+        val session = TripSessionTracker(
+            TripSessionState(
+                virtualFuelLitres = 50.0,
+                calibrationFactor = 1.5,
+                calibrationAnchorFuelLitres = 50,
+            ),
+        )
+        // Drive 1 hour at 100 km/h with real ECU fuel flow of 5.0 L/h (skipping 1.5x calibration & accel extra)
+        session.onTelemetry(
+            speedKmh = 100,
+            rpm = 1_825,
+            fuelLitres = 50,
+            elapsedRealtimeMs = 0L,
+            obdFuelFlowLitresPerHour = 5.0,
+            obdCoolantTempCelsius = 90.0,
+        )
+        var snapshot = session.onTelemetry(
+            speedKmh = 100,
+            rpm = 1_825,
+            fuelLitres = 50,
+            elapsedRealtimeMs = 1_000L,
+            obdFuelFlowLitresPerHour = 5.0,
+            obdCoolantTempCelsius = 90.0,
+        )
+        // 5.0 L/h * (1 / 3600) h = 0.00138889 L -> exactly 5.0 L/100km
+        assertEquals(5.0, snapshot.averageConsumption, .01)
+        assertEquals(0.0, session.state().uncalibratedFuelSinceAnchorLitres, .000_001)
+
+        // When OBD2 drops out (null), seamlessly falls back to calibrated CAN model
+        snapshot = session.onTelemetry(
+            speedKmh = 100,
+            rpm = 1_825,
+            fuelLitres = 50,
+            elapsedRealtimeMs = 2_000L,
+            obdFuelFlowLitresPerHour = null,
+        )
+        val afterFallback = session.onTelemetry(
+            speedKmh = 100,
+            rpm = 1_825,
+            fuelLitres = 50,
+            elapsedRealtimeMs = 3_000L,
+            obdFuelFlowLitresPerHour = null,
+        )
+        assertTrue(afterFallback.fuelUsedLitres > snapshot.fuelUsedLitres)
+        assertTrue(session.state().uncalibratedFuelSinceAnchorLitres > 0.0)
+    }
+
+    @Test
+    fun coolantTemperatureFromObdOverridesBlindWarmupTimer() {
+        assertEquals(1.0, ColdStartWarmupModel.multiplierFromCoolantTemp(85.0)!!, .001)
+        assertEquals(1.10, ColdStartWarmupModel.multiplierFromCoolantTemp(50.0)!!, .001)
+        assertEquals(1.20, ColdStartWarmupModel.multiplierFromCoolantTemp(15.0)!!, .001)
+        assertNull(ColdStartWarmupModel.multiplierFromCoolantTemp(null))
+    }
+
+    @Test
     fun consumptionEstimatorUsesTheVehicleReferenceOnSecondaryRoads() {
         val consumption = TripConsumptionEstimator
             .fuelFlowLitresPerHour(50, 1_416) / 50.0 * 100.0

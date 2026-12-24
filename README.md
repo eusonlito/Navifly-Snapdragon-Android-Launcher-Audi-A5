@@ -44,7 +44,9 @@ Do not install this build expecting compatibility with:
 
 - Speed, engine RPM, estimated gear and vehicle warning indicators.
 - Time, trip, estimated consumption, distance since refuelling, range, fuel and
-  odometer values.
+  odometer values, with optional **Bluetooth LE OBD2** support (**Vgate iCar Pro BLE 4.0**)
+  in Settings → OBD2 for live ECU fuel flow, coolant temperature, boost/load and
+  automatic seamless fallback to the calibrated CAN physics model when no adapter is connected.
 - Persistent, optional Trip and Partial history with statistics and date/type
   filters.
 - Lifetime statistics opened by tapping the odometer, alongside trip and

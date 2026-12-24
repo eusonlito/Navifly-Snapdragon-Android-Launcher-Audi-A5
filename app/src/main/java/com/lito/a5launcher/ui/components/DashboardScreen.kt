@@ -86,6 +86,8 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.lito.a5launcher.A5_FUEL_TANK_CAPACITY_LITRES
 import com.lito.a5launcher.AdbWifiState
+import com.lito.a5launcher.obd.ObdDiscoveredDevice
+import com.lito.a5launcher.obd.ObdStatusSnapshot
 import com.lito.a5launcher.AppLanguage
 import com.lito.a5launcher.AppLanguageManager
 import com.lito.a5launcher.BuildConfig
@@ -227,6 +229,7 @@ fun DashboardScreen(
     val parkingRadarState = viewModel.parkingRadar.collectAsStateWithLifecycle()
     val functionalEventLogAccess by viewModel.functionalEventLogAccess.collectAsStateWithLifecycle()
     val adbWifiState by viewModel.adbWifiState.collectAsStateWithLifecycle()
+    val obdStatus by viewModel.obdStatus.collectAsStateWithLifecycle()
     val dashboardLocale = LocalConfiguration.current.locales[0]
     var clockNow by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(dashboardLocale) {
@@ -1009,6 +1012,17 @@ fun DashboardScreen(
                     onRefreshAdbWifiState = viewModel::refreshAdbWifiState,
                     onStartAdbEndpointDiscovery = viewModel::startAdbEndpointDiscovery,
                     onStopAdbEndpointDiscovery = viewModel::stopAdbEndpointDiscovery,
+                    obdStatus = obdStatus,
+                    onSetObdEnabled = viewModel::setObdEnabled,
+                    onSetObdAutoConnect = viewModel::setObdAutoConnect,
+                    onSelectObdDevice = viewModel::selectObdDevice,
+                    onClearObdDevice = viewModel::clearObdDevice,
+                    onStartObdScan = viewModel::startObdScan,
+                    onStopObdScan = viewModel::stopObdScan,
+                    onConnectObdNow = viewModel::connectObdNow,
+                    onDisconnectObdNow = viewModel::disconnectObdNow,
+                    onRunObdProbe = viewModel::runObdDiagnosticProbe,
+                    onRefreshObdState = viewModel::refreshObdState,
                     journeyHistory = journeyHistory,
                     tripStatisticsState = tripStatisticsState,
                     partialStatisticsState = partialStatisticsState,
@@ -1154,6 +1168,17 @@ private fun LauncherSettingsOverlay(
     onRefreshAdbWifiState: () -> Unit,
     onStartAdbEndpointDiscovery: () -> Unit,
     onStopAdbEndpointDiscovery: () -> Unit,
+    obdStatus: ObdStatusSnapshot,
+    onSetObdEnabled: (Boolean) -> Unit,
+    onSetObdAutoConnect: (Boolean) -> Unit,
+    onSelectObdDevice: (ObdDiscoveredDevice) -> Unit,
+    onClearObdDevice: () -> Unit,
+    onStartObdScan: () -> Unit,
+    onStopObdScan: () -> Unit,
+    onConnectObdNow: () -> Unit,
+    onDisconnectObdNow: () -> Unit,
+    onRunObdProbe: () -> Unit,
+    onRefreshObdState: () -> Unit,
     journeyHistory: JourneyHistorySnapshot,
     tripStatisticsState: State<JourneyStatisticsSnapshot>,
     partialStatisticsState: State<JourneyStatisticsSnapshot>,
@@ -1291,6 +1316,20 @@ private fun LauncherSettingsOverlay(
                     onDeletePoiSource = onDeletePoiSource,
                     onDeletePoiIcon = onDeletePoiIcon,
                     onDeletePoiCategories = onDeletePoiCategories,
+                )
+                LauncherSettingsTab.OBD2 -> ObdSettingsPanel(
+                    status = obdStatus,
+                    onSetEnabled = onSetObdEnabled,
+                    onSetAutoConnect = onSetObdAutoConnect,
+                    onSelectDevice = onSelectObdDevice,
+                    onClearDevice = onClearObdDevice,
+                    onStartScan = onStartObdScan,
+                    onStopScan = onStopObdScan,
+                    onConnectNow = onConnectObdNow,
+                    onDisconnectNow = onDisconnectObdNow,
+                    onRunProbe = onRunObdProbe,
+                    onRefreshState = onRefreshObdState,
+                    modifier = Modifier.fillMaxSize(),
                 )
                 LauncherSettingsTab.ASSISTANT -> AssistantSettingsPanel(
                     settings = assistantSettings,
@@ -2005,6 +2044,7 @@ internal fun parseLauncherSettingsTab(value: String?): LauncherSettingsTab =
 internal enum class LauncherSettingsTab(val labelRes: Int) {
     TRIPS(R.string.launcher_settings_tab_trips),
     MAP(R.string.launcher_settings_tab_map),
+    OBD2(R.string.launcher_settings_tab_obd2),
     ASSISTANT(R.string.launcher_settings_tab_assistant),
     LOGS(R.string.launcher_settings_tab_logs),
     THEMES(R.string.launcher_settings_tab_themes),
@@ -2015,6 +2055,7 @@ internal enum class LauncherSettingsTab(val labelRes: Int) {
         get() = when (this) {
             TRIPS -> SettingsIcons.Route
             MAP -> SettingsIcons.Map
+            OBD2 -> SettingsIcons.Chip
             ASSISTANT -> SettingsIcons.Sparkles
             LOGS -> SettingsIcons.Document
             THEMES -> SettingsIcons.Palette

@@ -20,6 +20,8 @@ import com.lito.a5launcher.model.ParkingRadarState
 import com.lito.a5launcher.model.TurnSignalsState
 import com.lito.a5launcher.model.VehicleClimateState
 import com.lito.a5launcher.model.VehicleLightsState
+import com.lito.a5launcher.obd.ObdDiscoveredDevice
+import com.lito.a5launcher.obd.ObdStatusSnapshot
 import com.lito.a5launcher.assistant.NavigationAction
 import com.lito.a5launcher.assistant.NavigationRequest
 import com.lito.a5launcher.functional.FunctionalEventLogAccess
@@ -136,6 +138,9 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     private val _adbWifiState = MutableStateFlow(AdbWifiState())
     internal val adbWifiState: StateFlow<AdbWifiState> = _adbWifiState.asStateFlow()
 
+    private val _obdStatus = MutableStateFlow(ObdStatusSnapshot())
+    internal val obdStatus: StateFlow<ObdStatusSnapshot> = _obdStatus.asStateFlow()
+
     // App Drawer list
     private val _installedApps = MutableStateFlow<List<AppInfo>>(emptyList())
     val installedApps: StateFlow<List<AppInfo>> = _installedApps.asStateFlow()
@@ -193,6 +198,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 mirror(svc.climateFlow, _climate)
                 mirror(svc.parkingRadarFlow, _parkingRadar)
                 mirror(svc.adbWifiAutoController.state, _adbWifiState)
+                mirror(svc.obdTelemetryManager.status, _obdStatus)
             }
         }
 
@@ -567,6 +573,46 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     internal fun stopAdbEndpointDiscovery() {
         telemetryService?.adbWifiAutoController?.stopEndpointDiscovery()
+    }
+
+    internal fun setObdEnabled(enabled: Boolean) {
+        telemetryService?.obdTelemetryManager?.setEnabled(enabled)
+    }
+
+    internal fun setObdAutoConnect(autoConnect: Boolean) {
+        telemetryService?.obdTelemetryManager?.setAutoConnect(autoConnect)
+    }
+
+    internal fun selectObdDevice(device: ObdDiscoveredDevice) {
+        telemetryService?.obdTelemetryManager?.selectDevice(device)
+    }
+
+    internal fun clearObdDevice() {
+        telemetryService?.obdTelemetryManager?.clearDevice()
+    }
+
+    internal fun startObdScan() {
+        telemetryService?.obdTelemetryManager?.startScan()
+    }
+
+    internal fun stopObdScan() {
+        telemetryService?.obdTelemetryManager?.stopScan()
+    }
+
+    internal fun connectObdNow() {
+        telemetryService?.obdTelemetryManager?.connectNow()
+    }
+
+    internal fun disconnectObdNow() {
+        telemetryService?.obdTelemetryManager?.disconnectNow()
+    }
+
+    internal fun runObdDiagnosticProbe() {
+        telemetryService?.obdTelemetryManager?.runDiagnosticProbe()
+    }
+
+    internal fun refreshObdState() {
+        telemetryService?.obdTelemetryManager?.refreshPermissionsAndAdapterState()
     }
 
     override fun onCleared() {

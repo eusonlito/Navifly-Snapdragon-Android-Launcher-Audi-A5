@@ -10,5 +10,8 @@ valores calculados por el launcher.
 
 - [Telemetría](TELEMETRY.md): contrato vigente de señales CAN/EventCenter,
   persistencia del trayecto y limitaciones conocidas.
+- [Telemetría OBD2 opcional](OBD2.md): integración opcional con Vgate iCar Pro
+  BLE 4.0 (GATT BLE / SPP), estrategia de caudal en 2.0 TDI, fallback automático
+  al modelo CAN y sondeo diagnóstico de ECU.
 - [A5 Inspector](INSPECTOR.md): recolección segura de APK, librerías, SysVar y
   metadatos del sistema para investigar la capa nativa MCU/EventCenter.

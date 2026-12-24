@@ -728,6 +728,19 @@ internal object ColdStartWarmupModel {
         return 1.0 + maxBonus * coldness * remaining * remaining
     }
 
+    /**
+     * When real ECU coolant temperature is available from OBD2 (PID 01 05),
+     * replaces the blind warm-up timer with the actual thermal state of the engine.
+     */
+    fun multiplierFromCoolantTemp(coolantTempCelsius: Double?): Double? {
+        val coolant = coolantTempCelsius?.takeIf { it.isFinite() } ?: return null
+        if (coolant >= WARM_COOLANT_TEMP_C) return 1.0
+        val coldFraction = (
+            (WARM_COOLANT_TEMP_C - coolant) / (WARM_COOLANT_TEMP_C - COLD_COOLANT_TEMP_C)
+            ).coerceIn(0.0, 1.0)
+        return 1.0 + MAX_COOLANT_COLD_BONUS * coldFraction
+    }
+
     private const val WARM_SOAK_MS = 15 * 60_000L
     private const val COLD_SOAK_MS = 90 * 60_000L
     private const val WARMUP_DURATION_MS = 8 * 60_000L
@@ -735,6 +748,9 @@ internal object ColdStartWarmupModel {
     private const val WARM_AMBIENT_TEMP_C = 25.0
     private const val MIN_COLD_START_BONUS = .08
     private const val MAX_COLD_START_BONUS = .22
+    private const val COLD_COOLANT_TEMP_C = 20.0
+    private const val WARM_COOLANT_TEMP_C = 80.0
+    private const val MAX_COOLANT_COLD_BONUS = .20
 }
 
 /**
@@ -1185,6 +1201,8 @@ class TripSessionTracker(
         .takeIf { it.isFinite() }?.coerceIn(0.0, 1.0) ?: 0.0
     private var acOn = false
     private var outsideTempCelsius: Double? = null
+    private var obdFuelFlowLitresPerHour: Double? = null
+    private var obdCoolantTempCelsius: Double? = null
     private var maximumSpeedKmh = validMaximumSpeedKmh(initialState.maximumSpeedKmh)
     private var initialObservedFuelLitres = initialState.initialObservedFuelLitres
         ?.takeIf { it > 0 }
@@ -1199,6 +1217,8 @@ class TripSessionTracker(
         elapsedRealtimeMs: Long,
         acOn: Boolean = false,
         outsideTempCelsius: Double? = null,
+        obdFuelFlowLitresPerHour: Double? = null,
+        obdCoolantTempCelsius: Double? = null,
     ): TripMetricsSnapshot {
         val fuelDecision = refuelDetector?.observeDetailed(speedKmh, fuelLitres)
         return onTelemetryWithFuelDecision(
@@ -1209,6 +1229,8 @@ class TripSessionTracker(
             fuelDecision = fuelDecision,
             acOn = acOn,
             outsideTempCelsius = outsideTempCelsius,
+            obdFuelFlowLitresPerHour = obdFuelFlowLitresPerHour,
+            obdCoolantTempCelsius = obdCoolantTempCelsius,
         )
     }
 
@@ -1221,16 +1243,24 @@ class TripSessionTracker(
         fuelDecision: ConfirmedFuelLevelChange?,
         acOn: Boolean = false,
         outsideTempCelsius: Double? = null,
+        obdFuelFlowLitresPerHour: Double? = null,
+        obdCoolantTempCelsius: Double? = null,
     ): TripMetricsSnapshot {
         advanceTo(elapsedRealtimeMs)
         val nextSpeedKmh = validVehicleSpeedKmh(speedKmh) ?: 0
         val nextRpm = rpm.coerceAtLeast(0)
-        addAccelerationFuel(accelerationFuelEstimator.observe(nextSpeedKmh))
+        val validObdFuel = obdFuelFlowLitresPerHour?.takeIf { it.isFinite() && it >= 0.0 }
+        val accelerationFuel = accelerationFuelEstimator.observe(nextSpeedKmh)
+        if (validObdFuel == null) {
+            addAccelerationFuel(accelerationFuel)
+        }
         decelerationFuelCutoffDetector.observe(nextSpeedKmh, nextRpm, elapsedRealtimeMs)
         this.speedKmh = nextSpeedKmh
         this.rpm = nextRpm
         this.acOn = acOn
         this.outsideTempCelsius = outsideTempCelsius?.takeIf { it.isFinite() }
+        this.obdFuelFlowLitresPerHour = validObdFuel
+        this.obdCoolantTempCelsius = obdCoolantTempCelsius?.takeIf { it.isFinite() }
         maximumSpeedKmh = maxOf(maximumSpeedKmh, this.speedKmh)
         lastTelemetryElapsedMs = elapsedRealtimeMs
         if (startedAtElapsedMs == null && this.speedKmh > 0) {
@@ -1259,32 +1289,65 @@ class TripSessionTracker(
 
         val elapsedHours = elapsedMs / 3_600_000.0
         if (speedKmh > MAX_IDLE_SPEED_KMH) movingElapsedMs += elapsedMs
-        val warmupMultiplier = ColdStartWarmupModel.multiplier(
-            outsideTempCelsius = outsideTempCelsius,
-            engineRunningElapsedMs = engineRunningElapsedMs,
-            initialColdnessFraction = coldStartFraction,
-        )
+        val warmupMultiplier = ColdStartWarmupModel.multiplierFromCoolantTemp(obdCoolantTempCelsius)
+            ?: ColdStartWarmupModel.multiplier(
+                outsideTempCelsius = outsideTempCelsius,
+                engineRunningElapsedMs = engineRunningElapsedMs,
+                initialColdnessFraction = coldStartFraction,
+            )
         if (rpm > ENGINE_RUNNING_RPM_THRESHOLD) engineRunningElapsedMs += elapsedMs
         val distanceDeltaKm = speedKmh * elapsedHours
-        val rawFuelDelta = TripConsumptionEstimator.fuelFlowLitresPerHour(
-            speed = speedKmh,
-            rpm = rpm,
-            decelerationFuelCutoff = decelerationFuelCutoffDetector.isActive(),
-            acOn = acOn,
-            outsideTempCelsius = outsideTempCelsius,
-            coldStartMultiplier = warmupMultiplier,
-        ) * elapsedHours
+        val measuredObdFlow = obdFuelFlowLitresPerHour
         distanceKm += distanceDeltaKm
-        recordEstimatedFuel(
-            rawFuelLitres = rawFuelDelta,
-            distanceKm = distanceDeltaKm,
-            countsTowardDistanceConsumption = speedKmh > MAX_IDLE_SPEED_KMH,
-        )
+        if (measuredObdFlow != null) {
+            val ecuFuelDelta = if (rpm <= ENGINE_RUNNING_RPM_THRESHOLD) {
+                0.0
+            } else {
+                measuredObdFlow * elapsedHours
+            }
+            recordMeasuredFuel(
+                measuredFuelLitres = ecuFuelDelta,
+                distanceKm = distanceDeltaKm,
+                countsTowardDistanceConsumption = speedKmh > MAX_IDLE_SPEED_KMH,
+            )
+        } else {
+            val rawFuelDelta = TripConsumptionEstimator.fuelFlowLitresPerHour(
+                speed = speedKmh,
+                rpm = rpm,
+                decelerationFuelCutoff = decelerationFuelCutoffDetector.isActive(),
+                acOn = acOn,
+                outsideTempCelsius = outsideTempCelsius,
+                coldStartMultiplier = warmupMultiplier,
+            ) * elapsedHours
+            recordEstimatedFuel(
+                rawFuelLitres = rawFuelDelta,
+                distanceKm = distanceDeltaKm,
+                countsTowardDistanceConsumption = speedKmh > MAX_IDLE_SPEED_KMH,
+            )
+        }
     }
 
     private fun addAccelerationFuel(rawFuelLitres: Double) {
         if (rawFuelLitres <= 0.0) return
         recordEstimatedFuel(rawFuelLitres, 0.0, countsTowardDistanceConsumption = true)
+    }
+
+    private fun recordMeasuredFuel(
+        measuredFuelLitres: Double,
+        distanceKm: Double,
+        countsTowardDistanceConsumption: Boolean,
+    ) {
+        val validFuelLitres = measuredFuelLitres.validMetric()
+        fuelUsedLitres += validFuelLitres
+        if (virtualFuelLitres > 0.0) {
+            virtualFuelLitres = (virtualFuelLitres - validFuelLitres).coerceAtLeast(0.0)
+        }
+        val distanceFuelLitres = validFuelLitres.takeIf {
+            countsTowardDistanceConsumption
+        } ?: 0.0
+        recentConsumption.add(distanceKm, distanceFuelLitres)
+        rangeEstimator.add(distanceKm, distanceFuelLitres)
+        if (distanceKm > 0.0 || validFuelLitres > 0.0) persistenceVersion++
     }
 
     private fun recordEstimatedFuel(
