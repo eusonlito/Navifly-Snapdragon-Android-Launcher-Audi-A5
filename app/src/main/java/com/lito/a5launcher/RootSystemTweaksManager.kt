@@ -43,8 +43,10 @@ internal fun buildBootTweaksScript(packageName: String): String? {
         if pm path "$TXZ_WEATHER_PACKAGE" >/dev/null 2>&1; then
           if ! pm list packages -d "$TXZ_WEATHER_PACKAGE" 2>/dev/null | grep -q "$TXZ_WEATHER_PACKAGE"; then
             pm disable "$TXZ_WEATHER_PACKAGE" >/dev/null 2>&1 || true
+            am force-stop "$TXZ_WEATHER_PACKAGE" >/dev/null 2>&1 || true
+          elif pidof "$TXZ_WEATHER_PACKAGE" >/dev/null 2>&1; then
+            am force-stop "$TXZ_WEATHER_PACKAGE" >/dev/null 2>&1 || true
           fi
-          am force-stop "$TXZ_WEATHER_PACKAGE" >/dev/null 2>&1 || true
         fi
 
         NEED_RESTART=0
@@ -63,33 +65,27 @@ internal fun buildBootTweaksScript(packageName: String): String? {
           NEED_RESTART=1
         fi
 
-        CUR_VOLTE=${'$'}(cmd overlay lookup com.android.systemui com.android.systemui:bool/config_display_volte 2>/dev/null | tr -d '\r\n ')
-        if [ "${'$'}CUR_VOLTE" != "false" ]; then
-          cmd overlay fabricate --target com.android.systemui --name HideVolte com.android.systemui:bool/config_display_volte 0x12 0 >/dev/null 2>&1 || true
-          cmd overlay enable com.android.shell:HideVolte >/dev/null 2>&1 || true
-          NEED_RESTART=1
-        fi
-
         SNAP=${'$'}(cmd overlay lookup android android:integer/config_dockedStackDividerSnapMode 2>/dev/null | tr -d '\r\n ')
         FREE=${'$'}(cmd overlay lookup android android:bool/config_dockedStackDividerFreeSnapMode 2>/dev/null | tr -d '\r\n ')
-        VOLTE=${'$'}(cmd overlay lookup com.android.systemui com.android.systemui:bool/config_display_volte 2>/dev/null | tr -d '\r\n ')
 
         if [ "${'$'}NEED_RESTART" = "1" ]; then
           killall com.android.systemui >/dev/null 2>&1 || true
         fi
 
-        echo "TWEAKS_OK snap=${'$'}SNAP free=${'$'}FREE volte=${'$'}VOLTE restarted=${'$'}NEED_RESTART"
+        echo "TWEAKS_OK snap=${'$'}SNAP free=${'$'}FREE restarted=${'$'}NEED_RESTART"
     """.trimIndent()
 }
 
 /**
  * Applies the persistent Choiceway head-unit system tweaks directly from A5 Cockpit via
- * Magisk `su`—eliminating any need for a boot-time Magisk module (`service.sh`) that could
+ * Magisk `su`—eliminating any need for a boot-time Magisk script (`service.sh`) that could
  * race with initial display bringup.
  *
  * Runs at most once per cold boot (`Settings.Global.BOOT_COUNT`), only after `MainActivity`
- * has unlocked and rendered the dashboard, and only restarts `com.android.systemui` when one
- * or more overlays actually needed to be fabricated or re-enabled.
+ * has unlocked and rendered the dashboard. When a passive static framework RRO
+ * (`A5SplitSnapOverlay`) already supplies `config_dockedStackDividerSnapMode=0` and
+ * `config_dockedStackDividerFreeSnapMode=true`, no runtime overlay is fabricated and
+ * `com.android.systemui` is never restarted (zero Activity recreations / black flashes).
  */
 internal object RootSystemTweaksManager {
     private const val TAG = "RootSystemTweaks"

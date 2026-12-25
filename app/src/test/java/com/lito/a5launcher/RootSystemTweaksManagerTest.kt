@@ -25,7 +25,8 @@ class RootSystemTweaksManagerTest {
         assertTrue(script.contains("com.txznet.weather"))
         assertTrue(script.contains("SplitSnapMode"))
         assertTrue(script.contains("SplitFreeSnap"))
-        assertTrue(script.contains("HideVolte"))
+        assertFalse(script.contains("HideVolte"))
+        assertFalse(script.contains("config_display_volte"))
         assertTrue(script.contains("if [ \"\$NEED_RESTART\" = \"1\" ]; then"))
         assertTrue(script.contains("TWEAKS_OK snap="))
 
@@ -35,10 +36,10 @@ class RootSystemTweaksManagerTest {
 
     @Test
     fun `parseTweaksResultMarker recognizes confirmation line`() {
-        assertTrue(parseTweaksResultMarker("TWEAKS_OK snap=0 free=true volte=false restarted=0"))
+        assertTrue(parseTweaksResultMarker("TWEAKS_OK snap=0 free=true restarted=0"))
         assertTrue(
             parseTweaksResultMarker(
-                "some warning\nTWEAKS_OK snap=0 free=true volte=false restarted=1\n",
+                "some warning\nTWEAKS_OK snap=0 free=true restarted=1\n",
             ),
         )
         assertFalse(parseTweaksResultMarker(""))
